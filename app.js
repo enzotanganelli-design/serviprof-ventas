@@ -1,0 +1,517 @@
+"use strict";
+/* Serviprof Ventas: pantalla de venta que funciona sin luz ni internet.
+   El catalogo viaja encriptado; cada celular se habilita con un codigo del administrador. */
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+
+// ---------- almacenamiento ----------
+function abrirDB() {
+  return new Promise((ok, mal) => {
+    const r = indexedDB.open("serviprof", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("claves");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => mal(r.error);
+  });
+}
+async function db(modo, fn) {
+  const base = await abrirDB();
+  return new Promise((ok, mal) => {
+    const tx = base.transaction("claves", modo);
+    const req = fn(tx.objectStore("claves"));
+    tx.oncomplete = () => ok(req.result);
+    tx.onerror = () => mal(tx.error);
+  });
+}
+const leerClave = (k) => db("readonly", (s) => s.get(k));
+const guardarClave = (k, v) => db("readwrite", (s) => s.put(v, k));
+const borrarClave = (k) => db("readwrite", (s) => s.delete(k));
+
+const leer = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } };
+const escribir = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+// ---------- utilidades ----------
+const deB64 = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const aB64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const aB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const plata = (n) => "$ " + Math.round(n).toLocaleString("es-AR");
+const normal = (t) => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+function el(tag, attrs = {}, ...hijos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...hijos.filter((h) => h !== null && h !== undefined && h !== false));
+  return e;
+}
+
+let relojAviso;
+function aviso(texto) {
+  const a = $("#aviso");
+  a.textContent = texto;
+  a.classList.add("visible");
+  clearTimeout(relojAviso);
+  relojAviso = setTimeout(() => a.classList.remove("visible"), 2600);
+}
+
+async function copiar(texto) {
+  try { await navigator.clipboard.writeText(texto); aviso("Copiado"); }
+  catch { aviso("No se pudo copiar: mantené apretado el texto y copialo"); }
+}
+const porWhatsApp = (texto, tel = "") => window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, "_blank", "noopener");
+
+// ---------- criptografia ----------
+async function derivar(frase, sal, iteraciones) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(frase), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: sal, iterations: iteraciones },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+}
+const abrirSobre = (clave, sobre) => crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(sobre.iv) }, clave, deB64(sobre.datos));
+const pedir = async (ruta) => {
+  const r = await fetch(ruta, { cache: "no-cache" });
+  if (!r.ok) throw new Error("No se pudo leer " + ruta);
+  return r.json();
+};
+
+const CURVA = { name: "ECDH", namedCurve: "P-256" };
+async function parDelEquipo() {
+  let par = await leerClave("par");
+  if (!par) {
+    par = await crypto.subtle.generateKey(CURVA, false, ["deriveKey"]);
+    await guardarClave("par", par);
+  }
+  return par;
+}
+const codigoDe = async (par) => aB64url(await crypto.subtle.exportKey("raw", par.publicKey));
+const compartida = (privada, publica, uso) =>
+  crypto.subtle.deriveKey({ name: "ECDH", public: publica }, privada, { name: "AES-GCM", length: 256 }, false, [uso]);
+
+async function secretoConClaveAdmin(claveAdmin) {
+  const sobre = await pedir("datos/equipos.json");
+  const clave = await derivar(claveAdmin, deB64(sobre.sal), sobre.iteraciones);
+  return new Uint8Array(await abrirSobre(clave, sobre)); // falla si la clave esta mal
+}
+
+async function crearActivacion(secreto, codigoEquipo) {
+  const destino = await crypto.subtle.importKey("raw", deB64(codigoEquipo), CURVA, false, []);
+  const efimero = await crypto.subtle.generateKey(CURVA, false, ["deriveKey"]);
+  const clave = await compartida(efimero.privateKey, destino, "encrypt");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, clave, secreto));
+  const publica = new Uint8Array(await crypto.subtle.exportKey("raw", efimero.publicKey));
+  const todo = new Uint8Array(publica.length + iv.length + cifrado.length);
+  todo.set(publica, 0); todo.set(iv, publica.length); todo.set(cifrado, publica.length + iv.length);
+  return aB64url(todo);
+}
+
+async function usarActivacion(codigo) {
+  const todo = deB64(codigo.replace(/\s+/g, ""));
+  const par = await parDelEquipo();
+  const efimera = await crypto.subtle.importKey("raw", todo.slice(0, 65), CURVA, false, []);
+  const clave = await compartida(par.privateKey, efimera, "decrypt");
+  const secreto = await crypto.subtle.decrypt({ name: "AES-GCM", iv: todo.slice(65, 77) }, clave, todo.slice(77));
+  await guardarClave("secreto", aB64(secreto));
+}
+
+// ---------- pantallas de entrada ----------
+function mostrar(id) {
+  for (const s of ["#pantalla-activar", "#pantalla-ingreso", "#app"]) $(s).hidden = s !== id;
+}
+
+async function arrancar() {
+  if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  if (!(await leerClave("secreto"))) {
+    $("#codigo-equipo").value = await codigoDe(await parDelEquipo());
+    $("#aviso-iphone").hidden = !(/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone);
+    return mostrar("#pantalla-activar");
+  }
+  const clave = await leerClave("catalogo");
+  if (clave) {
+    try { await cargarCatalogo(clave); return entrar(); }
+    catch { await borrarClave("catalogo"); }
+  }
+  mostrar("#pantalla-ingreso");
+}
+
+$("#copiar-equipo").onclick = () => copiar($("#codigo-equipo").value);
+$("#enviar-equipo").onclick = () => porWhatsApp("Código de equipo para Serviprof Ventas:\n" + $("#codigo-equipo").value);
+$("#activar").onclick = async () => {
+  try { await usarActivacion($("#codigo-activacion").value); arrancar(); }
+  catch { $("#error-activar").textContent = "Ese código no sirve para este celular. Revisá que esté completo."; }
+};
+$("#activar-admin").onclick = async () => {
+  try {
+    const secreto = await secretoConClaveAdmin($("#clave-admin-activar").value.trim());
+    await usarActivacion(await crearActivacion(secreto, $("#codigo-equipo").value));
+    $("#clave-admin-activar").value = "";
+    arrancar();
+  } catch { $("#error-activar").textContent = "Clave de administrador incorrecta."; }
+};
+
+$("#form-ingreso").onsubmit = async (ev) => {
+  ev.preventDefault();
+  $("#error-ingreso").textContent = "Entrando…";
+  try {
+    const sobre = await pedir("datos/catalogo.json");
+    const secreto = await leerClave("secreto");
+    const frase = `${secreto}|${$("#usuario").value.trim().toLowerCase()}|${$("#clave").value.trim()}`;
+    const clave = await derivar(frase, deB64(sobre.sal), sobre.iteraciones);
+    await cargarCatalogo(clave, sobre);
+    await guardarClave("catalogo", clave);
+    $("#clave").value = "";
+    $("#error-ingreso").textContent = "";
+    entrar();
+  } catch {
+    $("#error-ingreso").textContent = "Usuario o clave incorrectos.";
+  }
+};
+
+// ---------- catalogo ----------
+let catalogo = null;
+
+async function cargarCatalogo(clave, sobre) {
+  sobre = sobre || (await pedir("datos/catalogo.json"));
+  const plano = new TextDecoder().decode(await abrirSobre(clave, sobre));
+  catalogo = JSON.parse(plano);
+  catalogo.productos = catalogo.productos.map(([a, d, p, f, c, m]) =>
+    ({ a, d, p, f, c, m, t: normal(`${a} ${d} ${catalogo.marcas[m]}`) }));
+}
+
+// ---------- venta ----------
+const nueva = () => ({ tipo: "publico", items: [], desc: 0, descTipo: "%", pago: "", obs: "", factura: false, tel: "" });
+let venta = Object.assign(nueva(), leer("borrador", {}));
+const guardarBorrador = () => escribir("borrador", venta);
+
+const precioDe = (it) => (venta.tipo === "profesional" ? it.f : it.p);
+const importeDe = (it) => precioDe(it) * it.cant * (1 - (it.desc || 0) / 100);
+function totales() {
+  const subtotal = venta.items.reduce((s, it) => s + importeDe(it), 0);
+  const d = Math.max(0, Number(venta.desc) || 0);
+  const rebaja = venta.descTipo === "%" ? subtotal * Math.min(d, 100) / 100 : Math.min(d, subtotal);
+  return { subtotal: Math.round(subtotal), total: Math.round(subtotal - rebaja) };
+}
+
+function entrar() {
+  mostrar("#app");
+  const sel = $("#marca");
+  sel.replaceChildren(el("option", { value: "" }, "Todas las marcas"),
+    ...catalogo.marcas.map((m, i) => el("option", { value: String(i) }, m)));
+  $("#estado-catalogo").textContent = `Precios del ${catalogo.fecha} · ${catalogo.productos.length} productos`;
+  const eq = leer("equipo", {});
+  $("#sucursal").value = eq.sucursal || "";
+  $("#nombre-equipo").value = eq.nombre || "";
+  $("#desc-total").value = venta.desc || "";
+  $("#desc-total-tipo").value = venta.descTipo;
+  $("#obs").value = venta.obs;
+  $("#fact-wsp").checked = venta.factura;
+  $("#telefono").value = venta.tel;
+  pintarVenta();
+}
+
+function buscar() {
+  const texto = normal($("#buscar").value.trim());
+  const marca = $("#marca").value;
+  if (!texto && marca === "") return [];
+  const palabras = texto.split(/\s+/).filter(Boolean);
+  return catalogo.productos.filter((p) =>
+    (marca === "" || p.m === Number(marca)) &&
+    (palabras.every((w) => p.t.includes(w)) || (texto.length >= 6 && p.c.includes(sinCeros(texto)))));
+}
+
+function pintarResultados() {
+  const todos = buscar();
+  const lista = todos.slice(0, 60).map((p) =>
+    el("li", { onclick: () => agregar(p) },
+      el("div", {}, el("div", { class: "desc" }, p.d), el("div", { class: "meta" }, `${p.a} · ${catalogo.marcas[p.m]}`)),
+      el("div", { class: "precio" }, plata(precioDe(p)))));
+  if (todos.length > 60) lista.push(el("p", { class: "vacio" }, `Hay ${todos.length - 60} más: escribí algo para achicar la lista.`));
+  if (!todos.length && $("#buscar").value.trim()) lista.push(el("p", { class: "vacio" }, "No encontré ningún producto."));
+  $("#resultados").replaceChildren(...lista);
+}
+
+function agregar(p) {
+  const ya = venta.items.find((i) => i.a === p.a && i.m === catalogo.marcas[p.m]);
+  if (ya) ya.cant += 1;
+  else venta.items.push({ a: p.a, d: p.d, m: catalogo.marcas[p.m], p: p.p, f: p.f, cant: 1, desc: 0 });
+  guardarBorrador();
+  $("#buscar").value = "";
+  pintarResultados();
+  pintarVenta();
+  aviso("Agregado: " + p.d);
+}
+
+// los lectores (y Excel) pueden comerse los ceros de adelante de un codigo de barras
+const sinCeros = (c) => c.replace(/^0+/, "");
+function porCodigo(codigo) {
+  const p = catalogo.productos.find((x) => x.c && sinCeros(x.c) === sinCeros(codigo)) ||
+            catalogo.productos.find((x) => x.a.toLowerCase() === codigo.toLowerCase());
+  if (p) agregar(p);
+  return !!p;
+}
+
+function pintarTotales() {
+  const { subtotal, total } = totales();
+  $("#subtotal").textContent = plata(subtotal);
+  $("#total").textContent = plata(total);
+}
+
+function pintarVenta() {
+  $$(".tipo button").forEach((b) => b.classList.toggle("activo", b.dataset.tipo === venta.tipo));
+  $$("#pagos button").forEach((b) => b.classList.toggle("activo", b.dataset.pago === venta.pago));
+  $("#telefono").hidden = !venta.factura;
+  $("#carrito-vacio").hidden = venta.items.length > 0;
+  $("#carrito").replaceChildren(...venta.items.map((it, n) => {
+    const importe = el("span", { class: "importe" }, plata(importeDe(it)));
+    const refrescar = () => { guardarBorrador(); importe.textContent = plata(importeDe(it)); pintarTotales(); };
+    const cambiar = (c) => { it.cant = Math.max(1, Math.round(c) || 1); guardarBorrador(); pintarVenta(); };
+    return el("li", {},
+      el("div", { class: "arriba" },
+        el("div", {}, el("div", { class: "desc" }, it.d), el("div", { class: "meta" }, `${it.a} · ${plata(precioDe(it))} c/u`)),
+        el("button", { class: "quitar", "aria-label": "Quitar", onclick: () => { venta.items.splice(n, 1); guardarBorrador(); pintarVenta(); } }, "✕")),
+      el("div", { class: "controles" },
+        el("div", { class: "cantidad" },
+          el("button", { "aria-label": "Uno menos", onclick: () => cambiar(it.cant - 1) }, "−"),
+          el("input", { type: "number", inputMode: "numeric", value: String(it.cant), "aria-label": "Cantidad", onchange: (e) => cambiar(Number(e.target.value)) }),
+          el("button", { "aria-label": "Uno más", onclick: () => cambiar(it.cant + 1) }, "+")),
+        el("label", { class: "dto" }, "Desc. %",
+          el("input", { type: "number", inputMode: "decimal", min: "0", max: "100", value: it.desc ? String(it.desc) : "",
+            oninput: (e) => { it.desc = Math.min(100, Math.max(0, Number(e.target.value) || 0)); refrescar(); } })),
+        importe));
+  }));
+  pintarTotales();
+}
+
+$("#buscar").addEventListener("input", pintarResultados);
+$("#buscar").addEventListener("keydown", (e) => {
+  // lector de codigos (pistola) o Enter: agrega si el codigo es exacto
+  if (e.key === "Enter") { e.preventDefault(); porCodigo(e.target.value.trim()); }
+});
+$("#marca").onchange = pintarResultados;
+$$(".tipo button").forEach((b) => (b.onclick = () => { venta.tipo = b.dataset.tipo; guardarBorrador(); pintarVenta(); pintarResultados(); }));
+$$("#pagos button").forEach((b) => (b.onclick = () => { venta.pago = b.dataset.pago; guardarBorrador(); pintarVenta(); }));
+$("#desc-total").oninput = (e) => { venta.desc = Number(e.target.value) || 0; guardarBorrador(); pintarTotales(); };
+$("#desc-total-tipo").onchange = (e) => { venta.descTipo = e.target.value; guardarBorrador(); pintarTotales(); };
+$("#obs").oninput = (e) => { venta.obs = e.target.value; guardarBorrador(); };
+$("#fact-wsp").onchange = (e) => { venta.factura = e.target.checked; guardarBorrador(); pintarVenta(); };
+$("#telefono").oninput = (e) => { venta.tel = e.target.value; guardarBorrador(); };
+
+function limpiar() {
+  venta = Object.assign(nueva(), {});
+  guardarBorrador();
+  $("#desc-total").value = ""; $("#desc-total-tipo").value = "%";
+  $("#obs").value = ""; $("#fact-wsp").checked = false; $("#telefono").value = "";
+  $("#error-venta").textContent = "";
+  pintarVenta();
+}
+$("#vaciar").onclick = () => { if (!venta.items.length || confirm("¿Vaciar el comprobante sin guardar?")) limpiar(); };
+
+$("#guardar").onclick = () => {
+  const error = (t) => { $("#error-venta").textContent = t; };
+  const eq = leer("equipo", {});
+  if (!venta.items.length) return error("Agregá al menos un producto.");
+  if (!venta.pago) return error("Elegí la forma de pago.");
+  if (venta.factura && venta.tel.replace(/\D/g, "").length < 8) return error("Escribí el número de teléfono del cliente.");
+  if (!eq.sucursal) return error("Primero elegí la sucursal en Ajustes.");
+  const numero = leer("ultimo", 0) + 1;
+  const { subtotal, total } = totales();
+  const ventas = leer("ventas", []);
+  ventas.push({
+    numero, fecha: new Date().toISOString(), sucursal: eq.sucursal, equipo: eq.nombre || "", tipo: venta.tipo,
+    items: venta.items.map((it) => ({ a: it.a, d: it.d, m: it.m, cant: it.cant, precio: precioDe(it), desc: it.desc || 0, importe: Math.round(importeDe(it)) })),
+    subtotal, desc: Number(venta.desc) || 0, descTipo: venta.descTipo, total,
+    pago: venta.pago, obs: venta.obs.trim(), factura: venta.factura, tel: venta.factura ? venta.tel.trim() : "",
+    facturada: false, anulada: false,
+  });
+  escribir("ventas", ventas);
+  escribir("ultimo", numero);
+  limpiar();
+  aviso(`Venta N° ${numero} guardada: ${plata(total)}`);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+// ---------- ventas guardadas ----------
+const fechaCorta = (iso) => new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+
+function textoVenta(v) {
+  const lineas = [`*Venta N° ${v.numero}* - ${v.sucursal}${v.equipo ? " (" + v.equipo + ")" : ""}`,
+    `${fechaCorta(v.fecha)} - Precio ${v.tipo === "profesional" ? "profesional" : "público"}`];
+  for (const i of v.items) lineas.push(`${i.cant} x [${i.a}] ${i.d} - ${plata(i.precio)}${i.desc ? ` (-${i.desc}%)` : ""} = ${plata(i.importe)}`);
+  if (v.desc) lineas.push(`Subtotal ${plata(v.subtotal)} - Descuento ${v.descTipo === "%" ? v.desc + "%" : plata(v.desc)}`);
+  lineas.push(`*TOTAL ${plata(v.total)}* - ${v.pago}`);
+  if (v.obs) lineas.push("Obs: " + v.obs);
+  if (v.factura) lineas.push("ENVIAR FACTURA POR WHATSAPP AL " + v.tel);
+  return lineas.join("\n");
+}
+
+function cambiarVenta(numero, datos) {
+  const ventas = leer("ventas", []);
+  Object.assign(ventas.find((v) => v.numero === numero), datos);
+  escribir("ventas", ventas);
+  pintarVentas();
+}
+
+function pintarVentas() {
+  const ventas = leer("ventas", []);
+  const pendientes = ventas.filter((v) => !v.anulada && !v.facturada);
+  const suma = pendientes.reduce((s, v) => s + v.total, 0);
+  const porPago = ["Efectivo", "Transferencia", "Tarjeta"]
+    .map((p) => `${p}: ${plata(pendientes.filter((v) => v.pago === p).reduce((s, v) => s + v.total, 0))}`).join(" · ");
+  $("#resumen-ventas").replaceChildren(el("span", {}, `${pendientes.length} ${pendientes.length === 1 ? "venta" : "ventas"} sin facturar`), el("strong", {}, plata(suma)), el("span", {}, porPago));
+
+  $("#lista-ventas").replaceChildren(...[...ventas].reverse().map((v) =>
+    el("li", { class: v.anulada ? "anulada" : "" },
+      el("div", { class: "arriba" },
+        el("div", {}, el("div", { class: "desc" }, `N° ${v.numero} · ${fechaCorta(v.fecha)}`),
+          el("div", { class: "meta" }, v.items.map((i) => `${i.cant} x ${i.d}`).join(" | "))),
+        el("div", { class: "precio" }, plata(v.total))),
+      el("div", {},
+        el("span", { class: "chip" }, v.pago), el("span", { class: "chip" }, v.tipo === "profesional" ? "Profesional" : "Público"),
+        v.factura && el("span", { class: "chip alerta" }, "Factura por WhatsApp: " + v.tel),
+        v.facturada && el("span", { class: "chip ok" }, "Facturada")),
+      v.obs && el("div", { class: "meta" }, "Obs: " + v.obs),
+      !v.anulada && el("div", { class: "acciones" },
+        el("button", { class: "btn wsp", onclick: () => porWhatsApp(textoVenta(v)) }, "Enviar"),
+        el("button", { class: "btn suave", onclick: () => cambiarVenta(v.numero, { facturada: !v.facturada }) }, v.facturada ? "No facturada" : "Ya facturada"),
+        el("button", { class: "btn suave", onclick: () => { if (confirm(`¿Anular la venta N° ${v.numero}?`)) cambiarVenta(v.numero, { anulada: true }); } }, "Anular")))));
+  if (!ventas.length) $("#lista-ventas").append(el("p", { class: "vacio" }, "Todavía no hay ventas guardadas en este celular."));
+}
+
+$("#compartir-pendientes").onclick = async () => {
+  const pendientes = leer("ventas", []).filter((v) => !v.anulada && !v.facturada);
+  if (!pendientes.length) return aviso("No hay ventas sin facturar.");
+  const texto = pendientes.map(textoVenta).join("\n\n");
+  if (navigator.share) { try { await navigator.share({ text: texto }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  porWhatsApp(texto);
+};
+
+$("#exportar").onclick = async () => {
+  const ventas = leer("ventas", []).filter((v) => !v.anulada);
+  if (!ventas.length) return aviso("No hay ventas para exportar.");
+  const celda = (x) => {
+    let t = String(x ?? "");
+    if (/^[=+\-@]/.test(t)) t = "'" + t;
+    return `"${t.replace(/"/g, '""')}"`;
+  };
+  const filas = [["Venta", "Fecha", "Sucursal", "Equipo", "Precio", "Artículo", "Descripción", "Cantidad", "Unitario", "Desc %", "Importe",
+    "Desc total", "Total venta", "Forma de pago", "Observaciones", "Enviar factura a", "Facturada"]];
+  for (const v of ventas) for (const i of v.items)
+    filas.push([v.numero, fechaCorta(v.fecha), v.sucursal, v.equipo, v.tipo, i.a, i.d, i.cant, i.precio, i.desc, i.importe,
+      v.desc ? (v.descTipo === "%" ? v.desc + "%" : v.desc) : "", v.total, v.pago, v.obs, v.tel, v.facturada ? "SI" : "NO"]);
+  const csv = "﻿" + filas.map((f) => f.map(celda).join(";")).join("\r\n");
+  const eq = leer("equipo", {});
+  const nombre = `ventas ${eq.sucursal || ""} ${eq.nombre || ""} ${new Date().toISOString().slice(0, 10)}.csv`.replace(/\s+/g, " ");
+  const archivo = new File([csv], nombre, { type: "text/csv" });
+  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+    try { await navigator.share({ files: [archivo] }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const url = URL.createObjectURL(archivo);
+  el("a", { href: url, download: nombre }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+
+// ---------- ajustes y equipos ----------
+const guardarEquipo = () => escribir("equipo", { sucursal: $("#sucursal").value, nombre: $("#nombre-equipo").value.trim() });
+$("#sucursal").onchange = () => { guardarEquipo(); $("#error-venta").textContent = ""; };
+$("#nombre-equipo").oninput = guardarEquipo;
+$("#salir").onclick = async () => { await borrarClave("catalogo"); catalogo = null; mostrar("#pantalla-ingreso"); };
+$("#actualizar-catalogo").onclick = async () => {
+  try {
+    await cargarCatalogo(await leerClave("catalogo"));
+    entrar();
+    aviso(`Precios del ${catalogo.fecha}`);
+  } catch { aviso("No se pudo actualizar (puede que haya cambiado la clave)."); }
+};
+
+function pintarEquipos() {
+  $("#admin-lista").replaceChildren(...leer("equipos", []).map((e) => el("li", {}, `${e.nombre} — habilitado el ${fechaCorta(e.fecha)}`)));
+}
+$("#admin-generar").onclick = async () => {
+  const error = (t) => { $("#error-admin").textContent = t; };
+  error("");
+  let secreto;
+  try { secreto = await secretoConClaveAdmin($("#admin-clave").value.trim()); }
+  catch { return error("Clave de administrador incorrecta."); }
+  try {
+    const codigo = $("#admin-codigo").value.replace(/^.*:/s, "").replace(/\s+/g, "");
+    $("#admin-respuesta").value = await crearActivacion(secreto, codigo);
+    $("#admin-respuesta").hidden = false;
+    $("#admin-acciones").hidden = false;
+    escribir("equipos", [...leer("equipos", []), { nombre: $("#admin-nombre").value.trim() || "Sin nombre", fecha: new Date().toISOString() }]);
+    pintarEquipos();
+  } catch { error("Ese código de equipo no está completo."); }
+};
+$("#admin-copiar").onclick = () => copiar($("#admin-respuesta").value);
+$("#admin-enviar").onclick = () => porWhatsApp($("#admin-respuesta").value);
+
+// ---------- navegacion ----------
+$$("nav button").forEach((b) => (b.onclick = () => {
+  $$("nav button").forEach((x) => x.classList.toggle("activo", x === b));
+  for (const v of ["venta", "ventas", "ajustes"]) $("#vista-" + v).hidden = v !== b.dataset.vista;
+  if (b.dataset.vista === "ventas") pintarVentas();
+  if (b.dataset.vista === "ajustes") pintarEquipos();
+  window.scrollTo(0, 0);
+}));
+
+function red() { $("#estado-red").textContent = navigator.onLine ? "Con internet" : "Sin internet"; }
+window.addEventListener("online", red);
+window.addEventListener("offline", red);
+red();
+
+// ---------- camara ----------
+let flujo = null;
+let lectorZx = null;
+function cerrarCamara() {
+  if (lectorZx) { lectorZx.reset(); lectorZx = null; }
+  if (flujo) flujo.getTracks().forEach((t) => t.stop());
+  flujo = null;
+  $("#camara").hidden = true;
+}
+function leido(codigo) {
+  cerrarCamara();
+  if (porCodigo(codigo)) return;
+  $("#buscar").value = codigo;
+  pintarResultados();
+  aviso("No hay ningún producto con el código " + codigo);
+}
+// Android suele traer su propio lector (BarcodeDetector). iPhone no: ahi se usa ZXing (lib/zxing.min.js)
+const lectorPropio = () => "BarcodeDetector" in window;
+const cargarZXing = () => (window.ZXing ? Promise.resolve() : new Promise((ok, mal) =>
+  document.head.append(el("script", { src: "lib/zxing.min.js", onload: ok, onerror: mal }))));
+if (!lectorPropio()) cargarZXing().catch(() => {});
+
+$("#cerrar-camara").onclick = cerrarCamara;
+$("#escanear").onclick = async () => {
+  try {
+    if (!lectorPropio()) await cargarZXing();
+    flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  } catch { return aviso("No pude abrir la cámara. Revisá el permiso."); }
+  const video = $("#video");
+  $("#camara").hidden = false;
+  if (!lectorPropio()) {
+    lectorZx = new ZXing.BrowserMultiFormatReader();
+    const actual = lectorZx;
+    actual.decodeFromStream(flujo, video, (hallado) => {
+      if (hallado && lectorZx === actual) leido(hallado.getText());
+    }).catch(() => { cerrarCamara(); aviso("No pude leer desde la cámara."); });
+    return;
+  }
+  video.srcObject = flujo;
+  await video.play();
+  const lector = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39"] });
+  const mirar = async () => {
+    if (!flujo) return;
+    try {
+      const [hallado] = await lector.detect(video);
+      if (hallado) return leido(hallado.rawValue);
+    } catch { /* cuadro sin lectura */ }
+    setTimeout(mirar, 200);
+  };
+  mirar();
+};
+
+arrancar();

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#47284b">
+<meta name="robots" content="noindex, nofollow">
+<title>Serviprof Ventas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/icono-192.png">
+<link rel="apple-touch-icon" href="img/icono-192.png">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+
+<!-- 1) Activacion del equipo -->
+<section id="pantalla-activar" class="portada" hidden>
+  <img src="img/logo.jpg" alt="Serviprof" class="logo">
+  <div class="tarjeta">
+    <h1>Activar este celular</h1>
+    <p class="aviso-iphone" id="aviso-iphone" hidden><strong>iPhone:</strong> primero agregá la app a la pantalla de inicio (botón Compartir → «Agregar a inicio») y abrila desde el ícono. Activala recién ahí.</p>
+    <p class="ayuda">Mandale este código al administrador. Te va a responder con un código de activación.</p>
+    <label>Código de este equipo</label>
+    <textarea id="codigo-equipo" rows="3" readonly></textarea>
+    <div class="fila">
+      <button class="btn suave" id="copiar-equipo">Copiar</button>
+      <button class="btn wsp" id="enviar-equipo">Enviar por WhatsApp</button>
+    </div>
+    <label for="codigo-activacion">Código de activación</label>
+    <textarea id="codigo-activacion" rows="4" placeholder="Pegá acá el código que te respondieron"></textarea>
+    <button class="btn principal" id="activar">Activar</button>
+    <p class="error" id="error-activar"></p>
+    <details>
+      <summary>Soy el administrador</summary>
+      <label for="clave-admin-activar">Clave de administrador</label>
+      <input type="password" id="clave-admin-activar" autocomplete="off">
+      <button class="btn suave" id="activar-admin">Activar este celular</button>
+    </details>
+  </div>
+</section>
+
+<!-- 2) Ingreso -->
+<section id="pantalla-ingreso" class="portada" hidden>
+  <img src="img/logo.jpg" alt="Serviprof" class="logo">
+  <form class="tarjeta" id="form-ingreso">
+    <h1>Ingresar</h1>
+    <label for="usuario">Usuario</label>
+    <input id="usuario" autocomplete="username" autocapitalize="none">
+    <label for="clave">Clave</label>
+    <input id="clave" type="password" autocomplete="current-password">
+    <button class="btn principal" type="submit">Entrar</button>
+    <p class="error" id="error-ingreso"></p>
+  </form>
+</section>
+
+<!-- 3) Aplicacion -->
+<div id="app" hidden>
+  <header>
+    <img src="img/icono-192.png" alt="">
+    <div>
+      <strong>Serviprof Ventas</strong>
+      <small id="estado-catalogo"></small>
+    </div>
+    <span id="estado-red"></span>
+  </header>
+
+  <main id="vista-venta">
+    <div class="tipo" role="group" aria-label="Tipo de precio">
+      <button data-tipo="publico" class="activo">Público</button>
+      <button data-tipo="profesional">Profesional</button>
+    </div>
+
+    <div class="buscador">
+      <select id="marca"></select>
+      <div class="fila">
+        <input id="buscar" type="search" placeholder="Artículo, descripción o código de barras" autocomplete="off">
+        <button class="btn principal" id="escanear" aria-label="Escanear código de barras">📷</button>
+      </div>
+      <ul id="resultados"></ul>
+    </div>
+
+    <h2>Comprobante</h2>
+    <ul id="carrito"></ul>
+    <p class="vacio" id="carrito-vacio">Todavía no agregaste productos.</p>
+
+    <div class="tarjeta" id="cierre">
+      <div class="linea"><span>Subtotal</span><span id="subtotal">$ 0</span></div>
+      <div class="linea">
+        <span>Descuento al total</span>
+        <span class="descuento">
+          <input id="desc-total" type="number" inputmode="decimal" min="0" placeholder="0">
+          <select id="desc-total-tipo"><option value="%">%</option><option value="$">$</option></select>
+        </span>
+      </div>
+      <div class="linea total"><span>Total</span><span id="total">$ 0</span></div>
+
+      <label>Forma de pago</label>
+      <div class="pagos" id="pagos">
+        <button type="button" data-pago="Efectivo">Efectivo</button>
+        <button type="button" data-pago="Transferencia">Transferencia</button>
+        <button type="button" data-pago="Tarjeta">Tarjeta</button>
+      </div>
+
+      <label for="obs">Observaciones</label>
+      <textarea id="obs" rows="2"></textarea>
+
+      <label class="tilde"><input type="checkbox" id="fact-wsp"> Enviar factura al cliente por WhatsApp</label>
+      <input id="telefono" type="tel" inputmode="tel" placeholder="Número de teléfono del cliente" hidden>
+
+      <button class="btn principal grande" id="guardar">Guardar venta</button>
+      <button class="btn suave" id="vaciar">Vaciar comprobante</button>
+      <p class="error" id="error-venta"></p>
+    </div>
+  </main>
+
+  <main id="vista-ventas" hidden>
+    <div class="resumen" id="resumen-ventas"></div>
+    <div class="fila">
+      <button class="btn wsp" id="compartir-pendientes">Enviar por WhatsApp</button>
+      <button class="btn suave" id="exportar">Exportar a Excel</button>
+    </div>
+    <ul id="lista-ventas"></ul>
+  </main>
+
+  <main id="vista-ajustes" hidden>
+    <div class="tarjeta">
+      <h1>Este celular</h1>
+      <label for="sucursal">Sucursal</label>
+      <select id="sucursal"><option value="">Elegir…</option><option>Pacheco</option><option>Garín</option><option>Zárate</option></select>
+      <label for="nombre-equipo">Nombre del celular o del vendedor</label>
+      <input id="nombre-equipo" placeholder="Ej: Caja 1">
+      <button class="btn suave" id="actualizar-catalogo">Actualizar precios</button>
+      <button class="btn suave" id="salir">Cerrar sesión</button>
+    </div>
+    <div class="tarjeta">
+      <h1>Equipos (administrador)</h1>
+      <p class="ayuda">Para habilitar otro celular pegá su código y pasale la respuesta.</p>
+      <label for="admin-clave">Clave de administrador</label>
+      <input type="password" id="admin-clave" autocomplete="off">
+      <label for="admin-nombre">¿De quién es el celular?</label>
+      <input id="admin-nombre" placeholder="Ej: Garín caja 1">
+      <label for="admin-codigo">Código del equipo a habilitar</label>
+      <textarea id="admin-codigo" rows="3"></textarea>
+      <button class="btn principal" id="admin-generar">Generar código de activación</button>
+      <textarea id="admin-respuesta" rows="4" readonly hidden></textarea>
+      <div class="fila" id="admin-acciones" hidden>
+        <button class="btn suave" id="admin-copiar">Copiar</button>
+        <button class="btn wsp" id="admin-enviar">Enviar por WhatsApp</button>
+      </div>
+      <p class="error" id="error-admin"></p>
+      <ul id="admin-lista"></ul>
+    </div>
+  </main>
+
+  <nav>
+    <button data-vista="venta" class="activo">🧾<span>Venta</span></button>
+    <button data-vista="ventas">📋<span>Ventas</span></button>
+    <button data-vista="ajustes">⚙️<span>Ajustes</span></button>
+  </nav>
+</div>
+
+<div id="camara" hidden>
+  <video id="video" playsinline muted></video>
+  <p>Apuntá al código de barras</p>
+  <button class="btn suave" id="cerrar-camara">Cerrar</button>
+</div>
+
+<div id="aviso" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

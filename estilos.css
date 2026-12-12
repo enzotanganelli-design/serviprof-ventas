@@ -1,0 +1,95 @@
+:root{
+  --fondo:#f6f2f7; --tarjeta:#fff; --texto:#2b1b2e; --suave:#7a6b7d; --borde:#e4dbe6;
+  --violeta:#47284b; --violeta-2:#853a94; --rosa:#e9258f; --ok:#1f9d55; --error:#c62828;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--fondo);color:var(--texto)}
+h1{font-size:19px;margin:0 0 6px}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--suave);margin:20px 0 8px}
+label{display:block;font-size:13px;color:var(--suave);margin:12px 0 4px}
+input,select,textarea{width:100%;font:inherit;color:inherit;background:#fff;border:1px solid var(--borde);border-radius:10px;padding:11px 12px}
+textarea{resize:vertical;word-break:break-all}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--violeta-2);border-color:transparent}
+.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:11px 14px;cursor:pointer;width:100%;margin-top:10px}
+.principal{background:var(--rosa);color:#fff}
+.suave{background:#efe8f1;color:var(--violeta)}
+.wsp{background:var(--ok);color:#fff}
+.grande{font-size:18px;padding:15px}
+.fila{display:flex;gap:8px;align-items:stretch}
+.tarjeta{background:var(--tarjeta);border:1px solid var(--borde);border-radius:16px;padding:16px;margin-top:14px}
+.ayuda,.vacio{color:var(--suave);font-size:14px}
+.aviso-iphone{background:#fff3cd;color:#6b4f00;border-radius:10px;padding:10px 12px;font-size:14px}
+.error{color:var(--error);font-size:14px;min-height:1em;margin:8px 0 0}
+details{margin-top:14px;font-size:14px}
+
+.portada{min-height:100vh;background:var(--violeta);padding:20px 16px 40px;display:flex;flex-direction:column;align-items:center}
+.portada .logo{width:100%;max-width:320px}
+.portada .tarjeta{width:100%;max-width:420px}
+
+#app{max-width:640px;margin:0 auto;padding-bottom:84px}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;background:var(--violeta);color:#fff;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top))}
+header img{width:38px;height:38px;border-radius:9px}
+header div{flex:1;line-height:1.2}
+header small{display:block;font-size:12px;opacity:.8}
+#estado-red{font-size:12px;padding:3px 8px;border-radius:20px;background:rgba(255,255,255,.16)}
+main{padding:12px 14px}
+
+.tipo{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#eae1ec;border-radius:12px;padding:4px}
+.tipo button{font:inherit;font-weight:700;border:0;background:transparent;color:var(--violeta);padding:11px;border-radius:9px;cursor:pointer}
+.tipo button.activo{background:var(--violeta);color:#fff}
+
+.buscador{margin-top:10px}
+.buscador select{margin-bottom:8px}
+.buscador .btn{width:auto;margin:0;font-size:20px;padding:0 18px}
+ul{list-style:none;padding:0;margin:0}
+#resultados{margin-top:8px;max-height:46vh;overflow:auto}
+#resultados li{display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--borde);border-radius:10px;padding:10px 12px;margin-bottom:6px;cursor:pointer}
+#resultados li:active{background:#fbe7f2}
+.desc{font-size:14px;font-weight:600}
+.meta{font-size:12px;color:var(--suave)}
+.precio{font-weight:700;white-space:nowrap;color:var(--violeta-2)}
+
+#carrito li{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.arriba{display:flex;justify-content:space-between;gap:10px}
+.quitar{border:0;background:transparent;font-size:18px;color:var(--suave);cursor:pointer;padding:0 4px}
+.controles{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.cantidad{display:flex;align-items:center;border:1px solid var(--borde);border-radius:10px;overflow:hidden}
+.cantidad button{font:inherit;font-size:20px;border:0;background:#efe8f1;width:40px;height:38px;cursor:pointer;color:var(--violeta)}
+.cantidad input{width:52px;border:0;border-radius:0;text-align:center;padding:6px 2px}
+.dto{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--suave)}
+.dto input{width:66px;padding:7px 8px}
+.importe{margin-left:auto;font-weight:700}
+
+.linea{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0}
+.descuento{display:flex;gap:6px;width:170px}
+.descuento select{width:66px}
+.total{font-size:22px;font-weight:800;border-top:1px solid var(--borde);margin-top:8px;padding-top:10px}
+.pagos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pagos button{font:inherit;font-size:14px;font-weight:600;border:2px solid var(--borde);background:#fff;border-radius:10px;padding:10px 4px;cursor:pointer;color:var(--texto)}
+.pagos button.activo{border-color:var(--rosa);background:#fde9f4;color:#a3105f}
+.tilde{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--texto);margin-bottom:8px}
+.tilde input{width:22px;height:22px;accent-color:var(--rosa)}
+
+.resumen{background:var(--violeta);color:#fff;border-radius:14px;padding:14px 16px;font-size:14px}
+.resumen strong{font-size:22px;display:block}
+#lista-ventas{margin-top:12px}
+#lista-ventas li{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:12px;margin-bottom:8px}
+#lista-ventas li.anulada{opacity:.5;text-decoration:line-through}
+.chip{display:inline-block;font-size:12px;border-radius:20px;padding:2px 8px;background:#efe8f1;margin:4px 4px 0 0}
+.chip.alerta{background:#fff3cd;color:#7a5b00}
+.chip.ok{background:#dcf3e4;color:#146c3a}
+.acciones{display:flex;gap:6px}
+.acciones .btn{font-size:13px;padding:8px}
+#admin-lista li{font-size:13px;color:var(--suave);border-top:1px solid var(--borde);padding:6px 0}
+
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(3,1fr);background:#fff;border-top:1px solid var(--borde);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{font:inherit;border:0;background:transparent;padding:8px 0 10px;font-size:19px;color:var(--suave);cursor:pointer}
+nav button span{display:block;font-size:12px}
+nav button.activo{color:var(--rosa);font-weight:700}
+
+#camara{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;color:#fff}
+#camara video{width:100%;max-height:70vh;border-radius:12px}
+#camara .btn{max-width:260px}
+#aviso{position:fixed;left:16px;right:16px;bottom:90px;margin:auto;max-width:420px;background:#2b1b2e;color:#fff;border-radius:10px;padding:12px 14px;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
+#aviso.visible{opacity:1}
