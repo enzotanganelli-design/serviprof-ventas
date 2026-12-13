@@ -161,12 +161,19 @@
 
 <div id="camara" hidden>
   <div class="visor"><video id="video" playsinline autoplay muted></video><div class="guia"></div></div>
-  <p>Poné el código dentro del recuadro, a unos 15 o 20 cm</p>
-  <button class="btn suave" id="linterna" hidden>🔦 Linterna</button>
-  <label class="btn principal">📸 Sacar foto del código<input type="file" id="foto-codigo" accept="image/*" capture="environment" hidden></label>
-  <button class="btn suave" id="cerrar-camara">Cerrar</button>
+  <p>Poné el código en el recuadro. Si se ve borroso, <strong>alejá el teléfono</strong> o tocá la imagen.</p>
+  <div class="zoom" id="zoom" role="group" aria-label="Zoom">
+    <button type="button" data-zoom="1">1x</button><button type="button" data-zoom="1.5">1,5x</button>
+    <button type="button" data-zoom="2">2x</button><button type="button" data-zoom="3">3x</button>
+  </div>
+  <div class="fila">
+    <button class="btn suave" id="cambiar-camara">Cambiar cámara</button>
+    <button class="btn suave" id="linterna" hidden>Linterna</button>
+  </div>
+  <button class="btn principal" id="cerrar-camara">Cerrar</button>
+  <label class="enlace">¿No lo toma? Sacar una foto<input type="file" id="foto-codigo" accept="image/*" capture="environment" hidden></label>
+  <small id="dato-camara"></small>
 </div>
-
 <div id="aviso" role="status"></div>
 <script src="app.js"></script>
 </body>

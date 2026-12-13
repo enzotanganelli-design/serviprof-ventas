@@ -510,17 +510,17 @@ function leerConZXing(lienzo) {
   return null;
 }
 
-// copia al lienzo la franja central de la imagen (parteAlto = 1 es la imagen entera)
-function recortar(lienzo, fuente, ancho, alto, parteAlto, maximo) {
+// copia al lienzo el centro de la imagen (parteAlto/parteAncho = 1 es la imagen entera)
+function recortar(lienzo, fuente, ancho, alto, parteAlto, maximo, parteAncho = 1) {
+  const w = Math.round(ancho * parteAncho);
   const h = Math.round(alto * parteAlto);
-  const escala = Math.min(1, maximo / ancho);
-  lienzo.width = Math.round(ancho * escala);
+  const escala = Math.min(1, maximo / w);
+  lienzo.width = Math.round(w * escala);
   lienzo.height = Math.round(h * escala);
   lienzo.getContext("2d", { willReadFrequently: true })
-    .drawImage(fuente, 0, (alto - h) / 2, ancho, h, 0, 0, lienzo.width, lienzo.height);
+    .drawImage(fuente, (ancho - w) / 2, (alto - h) / 2, w, h, 0, 0, lienzo.width, lienzo.height);
   return lienzo;
 }
-
 function girar(destino, origen) {
   destino.width = origen.height;
   destino.height = origen.width;
@@ -531,35 +531,97 @@ function girar(destino, origen) {
   return destino;
 }
 
+// ----- que camara, cuanto zoom y como enfocar -----
+const ES_FRONTAL = /front|frontal|user|delantera|selfie/i;
+// en iPhone las camaras "doble gran angular" y "triple" pasan solas a macro para enfocar de cerca
+const MEJOR_PARA_CERCA = /triple|dual wide|doble.*angular|dual.*amplia|amplia.*dual/i;
+
+const abrirVideo = (id) => navigator.mediaDevices.getUserMedia({
+  audio: false,
+  video: { ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: "environment" } }), width: { ideal: 1920 }, height: { ideal: 1080 } },
+});
+
+async function camarasTraseras() {
+  if (!navigator.mediaDevices.enumerateDevices) return [];
+  const todas = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput" && d.deviceId);
+  return todas.filter((d) => !ES_FRONTAL.test(d.label));
+}
+
+async function elegirCamara() {
+  const guardada = leer("camara", "");
+  if (guardada) { try { return await abrirVideo(guardada); } catch { localStorage.removeItem("camara"); } }
+  const primera = await abrirVideo();
+  const mejor = (await camarasTraseras()).find((d) => MEJOR_PARA_CERCA.test(d.label));
+  if (!mejor || primera.getVideoTracks()[0].getSettings?.().deviceId === mejor.deviceId) return primera;
+  primera.getTracks().forEach((x) => x.stop());
+  try { return await abrirVideo(mejor.deviceId); } catch { return abrirVideo(); }
+}
+
+let zoomDigital = 1; // se usa cuando el telefono no deja manejar el zoom de la camara
+
+function prepararCamara(pista, video) {
+  const puede = pista.getCapabilities ? pista.getCapabilities() : {};
+  const ajustar = (c) => pista.applyConstraints({ advanced: [c] }).catch(() => {});
+  const continuo = puede.focusMode && puede.focusMode.includes("continuous");
+  if (continuo) ajustar({ focusMode: "continuous" });
+
+  const aplicarZoom = (z) => {
+    if (puede.zoom) {
+      zoomDigital = 1;
+      video.style.transform = "";
+      ajustar({ zoom: Math.min(puede.zoom.max, Math.max(puede.zoom.min, z)) });
+    } else {
+      zoomDigital = z;
+      video.style.transform = z > 1 ? `scale(${z})` : "";
+    }
+    escribir("zoom", z);
+    $$("#zoom button").forEach((b) => b.classList.toggle("activo", Number(b.dataset.zoom) === z));
+  };
+  $$("#zoom button").forEach((b) => (b.onclick = () => aplicarZoom(Number(b.dataset.zoom))));
+  aplicarZoom(leer("zoom", 2));
+
+  // tocar la imagen vuelve a enfocar
+  video.onclick = async () => {
+    if (puede.focusMode && puede.focusMode.includes("single-shot")) {
+      await ajustar({ focusMode: "single-shot" });
+      setTimeout(() => continuo && ajustar({ focusMode: "continuous" }), 1500);
+    } else if (continuo) ajustar({ focusMode: "continuous" });
+  };
+
+  $("#linterna").hidden = !puede.torch;
+  let prendida = false;
+  $("#linterna").onclick = () => { prendida = !prendida; ajustar({ torch: prendida }); };
+
+  const ancho = pista.getSettings ? pista.getSettings() : {};
+  $("#dato-camara").textContent = `${pista.label || "Cámara"} · ${ancho.width || "?"}×${ancho.height || "?"}` +
+    ` · foco ${continuo ? "automático" : "del teléfono"}`;
+}
+
+$("#cambiar-camara").onclick = async () => {
+  const lista = await camarasTraseras();
+  if (lista.length < 2) return aviso("Este teléfono muestra una sola cámara trasera.");
+  const actual = flujo?.getVideoTracks()[0].getSettings?.().deviceId;
+  const siguiente = lista[(lista.findIndex((d) => d.deviceId === actual) + 1) % lista.length];
+  escribir("camara", siguiente.deviceId);
+  $("#escanear").click();
+};
+
 $("#cerrar-camara").onclick = cerrarCamara;
 $("#escanear").onclick = async () => {
   cerrarCamara();
   const mia = sesion;
   try {
     await cargarZXing().catch(() => {});
-    flujo = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-    });
+    const abierta = await elegirCamara();
+    if (mia !== sesion) return abierta.getTracks().forEach((x) => x.stop());
+    flujo = abierta;
   } catch { return aviso("No pude abrir la cámara. Revisá el permiso."); }
   const video = $("#video");
   video.srcObject = flujo;
   $("#camara").hidden = false;
   await video.play().catch(() => {});
   if (mia !== sesion) return; // la cerraron mientras arrancaba
-
-  const pista = flujo.getVideoTracks()[0];
-  const puede = pista.getCapabilities ? pista.getCapabilities() : {};
-  if (puede.focusMode && puede.focusMode.includes("continuous"))
-    pista.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
-  if (puede.torch) {
-    let prendida = false;
-    $("#linterna").hidden = false;
-    $("#linterna").onclick = () => {
-      prendida = !prendida;
-      pista.applyConstraints({ advanced: [{ torch: prendida }] }).catch(() => {});
-    };
-  }
+  prepararCamara(flujo.getVideoTracks()[0], video);
 
   const nativo = await lectorNativo();
   if (mia !== sesion) return;
@@ -573,20 +635,19 @@ $("#escanear").onclick = async () => {
       if (nativo) {
         try { const [hallado] = await nativo.detect(video); codigo = hallado && hallado.rawValue; } catch { /* cuadro sin lectura */ }
       }
-      // alterna la franja central (mas rapida), la imagen entera y el codigo puesto de costado
+      // alterna el recuadro (mas rapido), la imagen mas amplia y el codigo puesto de costado
       if (!codigo) {
         const paso = vuelta++ % 4;
-        recortar(lienzo, video, video.videoWidth, video.videoHeight, paso < 2 ? 0.45 : 1, 1280);
+        recortar(lienzo, video, video.videoWidth, video.videoHeight, (paso < 2 ? 0.45 : 1) / zoomDigital, 1280, 1 / zoomDigital);
         codigo = leerConZXing(paso === 3 ? girar(girado, lienzo) : lienzo);
       }
     }
     if (mia !== sesion) return;
     if (codigo) { if (navigator.vibrate) navigator.vibrate(80); return leido(codigo); }
-    setTimeout(mirar, 150);
+    setTimeout(mirar, 100);
   };
   mirar();
 };
-
 // Alternativa si el video no lo engancha: una foto del codigo (usa toda la calidad de la camara)
 $("#foto-codigo").onchange = async (ev) => {
   const archivo = ev.target.files[0];
