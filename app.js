@@ -200,7 +200,8 @@ function entrar() {
   mostrar("#app");
   const sel = $("#marca");
   sel.replaceChildren(el("option", { value: "" }, "Todas las marcas"),
-    ...catalogo.marcas.map((m, i) => el("option", { value: String(i) }, m)));
+    ...catalogo.marcas.map((m, i) => [m, i]).sort((x, y) => x[0].localeCompare(y[0], "es"))
+      .map(([m, i]) => el("option", { value: String(i) }, m)));
   $("#estado-catalogo").textContent = `Precios del ${catalogo.fecha} · ${catalogo.productos.length} productos`;
   const eq = leer("equipo", {});
   $("#sucursal").value = eq.sucursal || "";
