@@ -160,8 +160,10 @@
 </div>
 
 <div id="camara" hidden>
-  <video id="video" playsinline muted></video>
-  <p>Apuntá al código de barras</p>
+  <div class="visor"><video id="video" playsinline autoplay muted></video><div class="guia"></div></div>
+  <p>Poné el código dentro del recuadro, a unos 15 o 20 cm</p>
+  <button class="btn suave" id="linterna" hidden>🔦 Linterna</button>
+  <label class="btn principal">📸 Sacar foto del código<input type="file" id="foto-codigo" accept="image/*" capture="environment" hidden></label>
   <button class="btn suave" id="cerrar-camara">Cerrar</button>
 </div>
 

@@ -463,12 +463,15 @@ window.addEventListener("offline", red);
 red();
 
 // ---------- camara ----------
+const FORMATOS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"];
 let flujo = null;
-let lectorZx = null;
+let sesion = 0; // cambia al cerrar la camara: corta el ciclo de lectura anterior
 function cerrarCamara() {
-  if (lectorZx) { lectorZx.reset(); lectorZx = null; }
+  sesion++;
   if (flujo) flujo.getTracks().forEach((t) => t.stop());
   flujo = null;
+  $("#video").srcObject = null;
+  $("#linterna").hidden = true;
   $("#camara").hidden = true;
 }
 function leido(codigo) {
@@ -478,40 +481,136 @@ function leido(codigo) {
   pintarResultados();
   aviso("No hay ningún producto con el código " + codigo);
 }
-// Android suele traer su propio lector (BarcodeDetector). iPhone no: ahi se usa ZXing (lib/zxing.min.js)
-const lectorPropio = () => "BarcodeDetector" in window;
+// Se intenta con el lector del telefono (Android) y ademas con ZXing (lib/zxing.min.js, para iPhone y como refuerzo)
 const cargarZXing = () => (window.ZXing ? Promise.resolve() : new Promise((ok, mal) =>
   document.head.append(el("script", { src: "lib/zxing.min.js", onload: ok, onerror: mal }))));
-if (!lectorPropio()) cargarZXing().catch(() => {});
+cargarZXing().catch(() => {});
+
+async function lectorNativo() {
+  if (!("BarcodeDetector" in window)) return null;
+  try {
+    const sirve = await BarcodeDetector.getSupportedFormats();
+    return sirve.includes("ean_13") ? new BarcodeDetector({ formats: FORMATOS.filter((f) => sirve.includes(f)) }) : null;
+  } catch { return null; }
+}
+
+function leerConZXing(lienzo) {
+  if (!window.ZXing) return null;
+  const Z = window.ZXing;
+  const pistas = new Map([
+    [Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128]],
+    [Z.DecodeHintType.TRY_HARDER, true],
+  ]);
+  for (const Binarizador of [Z.HybridBinarizer, Z.GlobalHistogramBinarizer]) {
+    try {
+      const foto = new Z.BinaryBitmap(new Binarizador(new Z.HTMLCanvasElementLuminanceSource(lienzo)));
+      return new Z.MultiFormatReader().decode(foto, pistas).getText();
+    } catch { /* no encontro nada */ }
+  }
+  return null;
+}
+
+// copia al lienzo la franja central de la imagen (parteAlto = 1 es la imagen entera)
+function recortar(lienzo, fuente, ancho, alto, parteAlto, maximo) {
+  const h = Math.round(alto * parteAlto);
+  const escala = Math.min(1, maximo / ancho);
+  lienzo.width = Math.round(ancho * escala);
+  lienzo.height = Math.round(h * escala);
+  lienzo.getContext("2d", { willReadFrequently: true })
+    .drawImage(fuente, 0, (alto - h) / 2, ancho, h, 0, 0, lienzo.width, lienzo.height);
+  return lienzo;
+}
+
+function girar(destino, origen) {
+  destino.width = origen.height;
+  destino.height = origen.width;
+  const c = destino.getContext("2d", { willReadFrequently: true });
+  c.translate(destino.width, 0);
+  c.rotate(Math.PI / 2);
+  c.drawImage(origen, 0, 0);
+  return destino;
+}
 
 $("#cerrar-camara").onclick = cerrarCamara;
 $("#escanear").onclick = async () => {
+  cerrarCamara();
+  const mia = sesion;
   try {
-    if (!lectorPropio()) await cargarZXing();
-    flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    await cargarZXing().catch(() => {});
+    flujo = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
   } catch { return aviso("No pude abrir la cámara. Revisá el permiso."); }
   const video = $("#video");
-  $("#camara").hidden = false;
-  if (!lectorPropio()) {
-    lectorZx = new ZXing.BrowserMultiFormatReader();
-    const actual = lectorZx;
-    actual.decodeFromStream(flujo, video, (hallado) => {
-      if (hallado && lectorZx === actual) leido(hallado.getText());
-    }).catch(() => { cerrarCamara(); aviso("No pude leer desde la cámara."); });
-    return;
-  }
   video.srcObject = flujo;
-  await video.play();
-  const lector = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39"] });
+  $("#camara").hidden = false;
+  await video.play().catch(() => {});
+  if (mia !== sesion) return; // la cerraron mientras arrancaba
+
+  const pista = flujo.getVideoTracks()[0];
+  const puede = pista.getCapabilities ? pista.getCapabilities() : {};
+  if (puede.focusMode && puede.focusMode.includes("continuous"))
+    pista.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+  if (puede.torch) {
+    let prendida = false;
+    $("#linterna").hidden = false;
+    $("#linterna").onclick = () => {
+      prendida = !prendida;
+      pista.applyConstraints({ advanced: [{ torch: prendida }] }).catch(() => {});
+    };
+  }
+
+  const nativo = await lectorNativo();
+  if (mia !== sesion) return;
+  const lienzo = document.createElement("canvas");
+  const girado = document.createElement("canvas");
+  let vuelta = 0;
   const mirar = async () => {
-    if (!flujo) return;
-    try {
-      const [hallado] = await lector.detect(video);
-      if (hallado) return leido(hallado.rawValue);
-    } catch { /* cuadro sin lectura */ }
-    setTimeout(mirar, 200);
+    if (mia !== sesion) return;
+    let codigo = null;
+    if (video.videoWidth) {
+      if (nativo) {
+        try { const [hallado] = await nativo.detect(video); codigo = hallado && hallado.rawValue; } catch { /* cuadro sin lectura */ }
+      }
+      // alterna la franja central (mas rapida), la imagen entera y el codigo puesto de costado
+      if (!codigo) {
+        const paso = vuelta++ % 4;
+        recortar(lienzo, video, video.videoWidth, video.videoHeight, paso < 2 ? 0.45 : 1, 1280);
+        codigo = leerConZXing(paso === 3 ? girar(girado, lienzo) : lienzo);
+      }
+    }
+    if (mia !== sesion) return;
+    if (codigo) { if (navigator.vibrate) navigator.vibrate(80); return leido(codigo); }
+    setTimeout(mirar, 150);
   };
   mirar();
+};
+
+// Alternativa si el video no lo engancha: una foto del codigo (usa toda la calidad de la camara)
+$("#foto-codigo").onchange = async (ev) => {
+  const archivo = ev.target.files[0];
+  ev.target.value = "";
+  if (!archivo) return;
+  aviso("Leyendo la foto…");
+  const url = URL.createObjectURL(archivo);
+  try {
+    await cargarZXing();
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const lienzo = document.createElement("canvas");
+    let codigo = null;
+    const nativo = await lectorNativo();
+    if (nativo) { try { const [hallado] = await nativo.detect(img); codigo = hallado && hallado.rawValue; } catch { /* sigue con ZXing */ } }
+    for (const [parte, maximo] of [[1, 1600], [0.5, 1600], [1, 1000], [0.5, 2400], [1, 640]]) {
+      if (codigo) break;
+      codigo = leerConZXing(recortar(lienzo, img, img.naturalWidth, img.naturalHeight, parte, maximo));
+    }
+    if (codigo) leido(codigo);
+    else aviso("No pude leer la foto. Que el código se vea grande, derecho y sin reflejo.");
+  } catch { aviso("No pude abrir la foto."); }
+  finally { URL.revokeObjectURL(url); }
 };
 
 arrancar();
