@@ -547,16 +547,35 @@ async function camarasTraseras() {
   return todas.filter((d) => !ES_FRONTAL.test(d.label));
 }
 
+const enfocaSola = (video) => !!video.getVideoTracks()[0].getCapabilities?.().focusMode?.includes("continuous");
+const apagar = (video) => video.getTracks().forEach((x) => x.stop());
+
 async function elegirCamara() {
   const guardada = leer("camara", "");
   if (guardada) { try { return await abrirVideo(guardada); } catch { localStorage.removeItem("camara"); } }
   const primera = await abrirVideo();
-  const mejor = (await camarasTraseras()).find((d) => MEJOR_PARA_CERCA.test(d.label));
-  if (!mejor || primera.getVideoTracks()[0].getSettings?.().deviceId === mejor.deviceId) return primera;
-  primera.getTracks().forEach((x) => x.stop());
+  if (enfocaSola(primera)) return primera;
+  const idPrimera = primera.getVideoTracks()[0].getSettings?.().deviceId;
+  const otras = (await camarasTraseras()).filter((d) => d.deviceId !== idPrimera);
+
+  // Android: muchos abren una camara sin foco. Se busca otra trasera que enfoque sola y se recuerda.
+  if (navigator.mediaDevices.getSupportedConstraints?.().focusMode && otras.length) {
+    apagar(primera);
+    for (const d of otras) {
+      let video;
+      try { video = await abrirVideo(d.deviceId); } catch { continue; }
+      if (enfocaSola(video)) { escribir("camara", d.deviceId); return video; }
+      apagar(video);
+    }
+    return abrirVideo();
+  }
+
+  // iPhone no informa el foco: se prefiere la camara que puede pasar a macro
+  const mejor = otras.find((d) => MEJOR_PARA_CERCA.test(d.label));
+  if (!mejor) return primera;
+  apagar(primera);
   try { return await abrirVideo(mejor.deviceId); } catch { return abrirVideo(); }
 }
-
 let zoomDigital = 1; // se usa cuando el telefono no deja manejar el zoom de la camara
 
 function prepararCamara(pista, video) {
