@@ -48,6 +48,11 @@
     <input id="usuario" autocomplete="username" autocapitalize="none">
     <label for="clave">Clave</label>
     <input id="clave" type="password" autocomplete="current-password">
+    <details id="ingreso-admin">
+      <summary>Soy el administrador</summary>
+      <label for="clave-admin-ingreso">Clave de administrador</label>
+      <input type="password" id="clave-admin-ingreso" autocomplete="off">
+    </details>
     <button class="btn principal" type="submit">Entrar</button>
     <p class="error" id="error-ingreso"></p>
   </form>
@@ -132,7 +137,7 @@
       <button class="btn suave" id="actualizar-catalogo">Actualizar precios</button>
       <button class="btn suave" id="salir">Cerrar sesión</button>
     </div>
-    <div class="tarjeta">
+    <div class="tarjeta" id="panel-equipos" hidden>
       <h1>Equipos (administrador)</h1>
       <p class="ayuda">Para habilitar otro celular pegá su código y pasale la respuesta.</p>
       <label for="admin-clave">Clave de administrador</label>

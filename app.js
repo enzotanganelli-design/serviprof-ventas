@@ -122,9 +122,18 @@ function mostrar(id) {
   for (const s of ["#pantalla-activar", "#pantalla-ingreso", "#app"]) $(s).hidden = s !== id;
 }
 
+// La sesion de administrador (la unica que ve "Equipos") se abre con su clave y dura hasta cerrar sesion
+let esAdmin = false;
+const marcarAdmin = async (si) => {
+  esAdmin = si;
+  if (si) await guardarClave("admin", true);
+  else await borrarClave("admin");
+};
+
 async function arrancar() {
   if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  esAdmin = !!(await leerClave("admin"));
   if (!(await leerClave("secreto"))) {
     $("#codigo-equipo").value = await codigoDe(await parDelEquipo());
     $("#aviso-iphone").hidden = !(/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone);
@@ -149,6 +158,7 @@ $("#activar-admin").onclick = async () => {
     const secreto = await secretoConClaveAdmin($("#clave-admin-activar").value.trim());
     await usarActivacion(await crearActivacion(secreto, $("#codigo-equipo").value));
     $("#clave-admin-activar").value = "";
+    await marcarAdmin(true);
     arrancar();
   } catch { $("#error-activar").textContent = "Clave de administrador incorrecta."; }
 };
@@ -156,6 +166,11 @@ $("#activar-admin").onclick = async () => {
 $("#form-ingreso").onsubmit = async (ev) => {
   ev.preventDefault();
   $("#error-ingreso").textContent = "Entrando…";
+  const claveAdmin = $("#clave-admin-ingreso").value.trim();
+  if (claveAdmin) {
+    try { await secretoConClaveAdmin(claveAdmin); }
+    catch { $("#error-ingreso").textContent = "Clave de administrador incorrecta."; return; }
+  }
   try {
     const sobre = await pedir("datos/catalogo.json");
     const secreto = await leerClave("secreto");
@@ -163,7 +178,10 @@ $("#form-ingreso").onsubmit = async (ev) => {
     const clave = await derivar(frase, deB64(sobre.sal), sobre.iteraciones);
     await cargarCatalogo(clave, sobre);
     await guardarClave("catalogo", clave);
+    if (claveAdmin) await marcarAdmin(true);
     $("#clave").value = "";
+    $("#clave-admin-ingreso").value = "";
+    $("#ingreso-admin").open = false;
     $("#error-ingreso").textContent = "";
     entrar();
   } catch {
@@ -198,6 +216,7 @@ function totales() {
 
 function entrar() {
   mostrar("#app");
+  $("#panel-equipos").hidden = !esAdmin;
   const sel = $("#marca");
   sel.replaceChildren(el("option", { value: "" }, "Todas las marcas"),
     ...catalogo.marcas.map((m, i) => [m, i]).sort((x, y) => x[0].localeCompare(y[0], "es"))
@@ -419,7 +438,7 @@ $("#exportar").onclick = async () => {
 const guardarEquipo = () => escribir("equipo", { sucursal: $("#sucursal").value, nombre: $("#nombre-equipo").value.trim() });
 $("#sucursal").onchange = () => { guardarEquipo(); $("#error-venta").textContent = ""; };
 $("#nombre-equipo").oninput = guardarEquipo;
-$("#salir").onclick = async () => { await borrarClave("catalogo"); catalogo = null; mostrar("#pantalla-ingreso"); };
+$("#salir").onclick = async () => { await borrarClave("catalogo"); await marcarAdmin(false); catalogo = null; mostrar("#pantalla-ingreso"); };
 $("#actualizar-catalogo").onclick = async () => {
   try {
     await cargarCatalogo(await leerClave("catalogo"));
