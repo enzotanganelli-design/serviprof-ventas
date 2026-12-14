@@ -73,14 +73,16 @@ ul{list-style:none;padding:0;margin:0}
 
 .resumen{background:var(--violeta);color:#fff;border-radius:14px;padding:14px 16px;font-size:14px}
 .resumen strong{font-size:22px;display:block}
-#lista-ventas{margin-top:12px}
-#lista-ventas li{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:12px;margin-bottom:8px}
+#lista-ventas,#lista-archivo{margin-top:12px}
+#lista-archivo{list-style:none;padding:0}
+#lista-ventas li,#lista-archivo li{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:12px;margin-bottom:8px}
 #lista-ventas li.anulada{opacity:.5;text-decoration:line-through}
 .chip{display:inline-block;font-size:12px;border-radius:20px;padding:2px 8px;background:#efe8f1;margin:4px 4px 0 0}
 .chip.alerta{background:#fff3cd;color:#7a5b00}
 .chip.ok{background:#dcf3e4;color:#146c3a}
 .acciones{display:flex;gap:6px}
 .acciones .btn{font-size:13px;padding:8px}
+.btn.peligro{background:transparent;color:var(--error);border:1px solid var(--error);margin-top:24px}
 #admin-lista li{font-size:13px;color:var(--suave);border-top:1px solid var(--borde);padding:6px 0}
 
 nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(3,1fr);background:#fff;border-top:1px solid var(--borde);padding-bottom:env(safe-area-inset-bottom);z-index:6}

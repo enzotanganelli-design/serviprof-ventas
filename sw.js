@@ -1,7 +1,7 @@
 "use strict";
 /* Guarda la app y el catalogo en el celular. Con internet trae la version nueva;
    sin internet (o si tarda mas de 3 segundos) usa la guardada. */
-const CACHE = "serviprof-v7";
+const CACHE = "serviprof-v8";
 const ARCHIVOS = ["./", "index.html", "estilos.css", "app.js", "lib/zxing.min.js", "manifest.webmanifest",
   "img/logo.jpg", "img/icono-192.png", "img/icono-512.png", "datos/catalogo.json", "datos/equipos.json"];
 

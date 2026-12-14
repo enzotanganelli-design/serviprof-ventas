@@ -398,7 +398,40 @@ function pintarVentas() {
         el("button", { class: "btn wsp", onclick: () => porWhatsApp(textoVenta(v)) }, "Enviar"),
         el("button", { class: "btn suave", onclick: () => cambiarVenta(v.numero, { facturada: !v.facturada }) }, v.facturada ? "No facturada" : "Ya facturada"),
         el("button", { class: "btn suave", onclick: () => { if (confirm(`¿Anular la venta N° ${v.numero}?`)) cambiarVenta(v.numero, { anulada: true }); } }, "Anular")))));
-  if (!ventas.length) $("#lista-ventas").append(el("p", { class: "vacio" }, "Todavía no hay ventas guardadas en este celular."));
+  if (!ventas.length) $("#lista-ventas").append(el("p", { class: "vacio" }, "No hay ventas en el listado."));
+  $("#vaciar-ventas").hidden = !ventas.length;
+  pintarArchivo();
+}
+
+// Vaciar el listado no borra nada: las ventas quedan archivadas con la fecha, como
+// facturadas. La numeracion ("ultimo") no se reinicia.
+$("#vaciar-ventas").onclick = () => {
+  const ventas = leer("ventas", []);
+  const cuantas = `${ventas.length} ${ventas.length === 1 ? "venta" : "ventas"}`;
+  if (!confirm(`¿Ya las pasaste todas?\n\nSe van a guardar ${cuantas} como facturadas, con la fecha de hoy, y salen del listado.`)) return;
+  const tanda = { fecha: new Date().toISOString(), ventas: ventas.map((v) => ({ ...v, facturada: !v.anulada })) };
+  // Primero se archiva: si el celular no tiene lugar, el listado queda como estaba.
+  try { escribir("archivo", [...leer("archivo", []), tanda]); }
+  catch { return aviso("No se pudo guardar. El listado quedó como estaba."); }
+  escribir("ventas", []);
+  pintarVentas();
+  aviso("Ventas guardadas. El listado quedó vacío.");
+};
+
+function pintarArchivo() {
+  const archivo = leer("archivo", []);
+  $("#archivo").hidden = !archivo.length;
+  $("#lista-archivo").replaceChildren(...[...archivo].reverse().map((t) => {
+    const validas = t.ventas.filter((v) => !v.anulada);
+    const dia = new Date(t.fecha).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+    return el("li", {},
+      el("div", { class: "arriba" },
+        el("div", {}, el("div", { class: "desc" }, dia),
+          el("div", { class: "meta" }, `${validas.length} ${validas.length === 1 ? "venta" : "ventas"}`)),
+        el("div", { class: "precio" }, plata(validas.reduce((s, v) => s + v.total, 0)))),
+      el("div", { class: "acciones" },
+        el("button", { class: "btn suave", onclick: () => exportarVentas(t.ventas, t.fecha) }, "Exportar a Excel")));
+  }));
 }
 
 $("#compartir-pendientes").onclick = async () => {
@@ -409,8 +442,10 @@ $("#compartir-pendientes").onclick = async () => {
   porWhatsApp(texto);
 };
 
-$("#exportar").onclick = async () => {
-  const ventas = leer("ventas", []).filter((v) => !v.anulada);
+$("#exportar").onclick = () => exportarVentas(leer("ventas", []), new Date().toISOString());
+
+async function exportarVentas(todas, fecha) {
+  const ventas = todas.filter((v) => !v.anulada);
   if (!ventas.length) return aviso("No hay ventas para exportar.");
   const celda = (x) => {
     let t = String(x ?? "");
@@ -424,7 +459,7 @@ $("#exportar").onclick = async () => {
       v.desc ? (v.descTipo === "%" ? v.desc + "%" : v.desc) : "", v.total, v.pago, v.obs, v.tel, v.facturada ? "SI" : "NO"]);
   const csv = "﻿" + filas.map((f) => f.map(celda).join(";")).join("\r\n");
   const eq = leer("equipo", {});
-  const nombre = `ventas ${eq.sucursal || ""} ${eq.nombre || ""} ${new Date().toISOString().slice(0, 10)}.csv`.replace(/\s+/g, " ");
+  const nombre = `ventas ${eq.sucursal || ""} ${eq.nombre || ""} ${fecha.slice(0, 10)}.csv`.replace(/\s+/g, " ");
   const archivo = new File([csv], nombre, { type: "text/csv" });
   if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
     try { await navigator.share({ files: [archivo] }); return; } catch (e) { if (e.name === "AbortError") return; }
@@ -432,7 +467,7 @@ $("#exportar").onclick = async () => {
   const url = URL.createObjectURL(archivo);
   el("a", { href: url, download: nombre }).click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-};
+}
 
 // ---------- ajustes y equipos ----------
 const guardarEquipo = () => escribir("equipo", { sucursal: $("#sucursal").value, nombre: $("#nombre-equipo").value.trim() });
