@@ -217,10 +217,10 @@ function totales() {
 function entrar() {
   mostrar("#app");
   $("#panel-equipos").hidden = !esAdmin;
-  const sel = $("#marca");
-  sel.replaceChildren(el("option", { value: "" }, "Todas las marcas"),
-    ...catalogo.marcas.map((m, i) => [m, i]).sort((x, y) => x[0].localeCompare(y[0], "es"))
-      .map(([m, i]) => el("option", { value: String(i) }, m)));
+  for (const sel of [$("#marca"), $("#et-marca")])
+    sel.replaceChildren(el("option", { value: "" }, "Todas las marcas"),
+      ...catalogo.marcas.map((m, i) => [m, i]).sort((x, y) => x[0].localeCompare(y[0], "es"))
+        .map(([m, i]) => el("option", { value: String(i) }, m)));
   $("#estado-catalogo").textContent = `Precios del ${catalogo.fecha} · ${catalogo.productos.length} productos`;
   const eq = leer("equipo", {});
   $("#sucursal").value = eq.sucursal || "";
@@ -231,11 +231,18 @@ function entrar() {
   $("#fact-wsp").checked = venta.factura;
   $("#telefono").value = venta.tel;
   pintarVenta();
+  pintarEtiquetas();
 }
 
+// el buscador y el lector sirven en dos pantallas: vender y hacer etiquetas
+let vista = "venta";
+const caja = () => (vista === "etiquetas"
+  ? { marca: "#et-marca", buscar: "#et-buscar", resultados: "#et-resultados", elegir: agregarEtiqueta, precio: (p) => p.p }
+  : { marca: "#marca", buscar: "#buscar", resultados: "#resultados", elegir: agregar, precio: precioDe });
+
 function buscar() {
-  const texto = normal($("#buscar").value.trim());
-  const marca = $("#marca").value;
+  const texto = normal($(caja().buscar).value.trim());
+  const marca = $(caja().marca).value;
   if (!texto && marca === "") return [];
   const palabras = texto.split(/\s+/).filter(Boolean);
   return catalogo.productos.filter((p) =>
@@ -244,14 +251,15 @@ function buscar() {
 }
 
 function pintarResultados() {
+  const c = caja();
   const todos = buscar();
   const lista = todos.slice(0, 60).map((p) =>
-    el("li", { onclick: () => agregar(p) },
+    el("li", { onclick: () => c.elegir(p) },
       el("div", {}, el("div", { class: "desc" }, p.d), el("div", { class: "meta" }, `${p.a} · ${catalogo.marcas[p.m]}`)),
-      el("div", { class: "precio" }, plata(precioDe(p)))));
+      el("div", { class: "precio" }, c.precio(p) ? plata(c.precio(p)) : "a poner")));
   if (todos.length > 60) lista.push(el("p", { class: "vacio" }, `Hay ${todos.length - 60} más: escribí algo para achicar la lista.`));
-  if (!todos.length && $("#buscar").value.trim()) lista.push(el("p", { class: "vacio" }, "No encontré ningún producto."));
-  $("#resultados").replaceChildren(...lista);
+  if (!todos.length && $(c.buscar).value.trim()) lista.push(el("p", { class: "vacio" }, "No encontré ningún producto."));
+  $(c.resultados).replaceChildren(...lista);
 }
 
 function agregar(p) {
@@ -270,7 +278,7 @@ const sinCeros = (c) => c.replace(/^0+/, "");
 function porCodigo(codigo) {
   const p = catalogo.productos.find((x) => x.c && sinCeros(x.c) === sinCeros(codigo)) ||
             catalogo.productos.find((x) => x.a.toLowerCase() === codigo.toLowerCase());
-  if (p) agregar(p);
+  if (p) caja().elegir(p);
   return !!p;
 }
 
@@ -291,7 +299,13 @@ function pintarVenta() {
     const cambiar = (c) => { it.cant = Math.max(1, Math.round(c) || 1); guardarBorrador(); pintarVenta(); };
     return el("li", {},
       el("div", { class: "arriba" },
-        el("div", {}, el("div", { class: "desc" }, it.d), el("div", { class: "meta" }, `${it.a} · ${plata(precioDe(it))} c/u`)),
+        esSuelto(it.m)
+          ? el("div", { class: "suelto" },
+            el("input", { value: it.d, "aria-label": "Descripción", oninput: (e) => { it.d = e.target.value; guardarBorrador(); } }),
+            el("label", { class: "dto" }, `${it.a} · Precio $`,
+              el("input", { type: "number", inputMode: "decimal", min: "0", value: precioDe(it) ? String(precioDe(it)) : "",
+                oninput: (e) => { it.p = it.f = Math.max(0, Number(e.target.value) || 0); refrescar(); } })))
+          : el("div", {}, el("div", { class: "desc" }, it.d), el("div", { class: "meta" }, `${it.a} · ${plata(precioDe(it))} c/u`)),
         el("button", { class: "quitar", "aria-label": "Quitar", onclick: () => { venta.items.splice(n, 1); guardarBorrador(); pintarVenta(); } }, "✕")),
       el("div", { class: "controles" },
         el("div", { class: "cantidad" },
@@ -305,6 +319,8 @@ function pintarVenta() {
   }));
   pintarTotales();
 }
+
+const esSuelto = (marca) => marca === "Varios" || marca === "ACP";
 
 $("#buscar").addEventListener("input", pintarResultados);
 $("#buscar").addEventListener("keydown", (e) => {
@@ -334,6 +350,7 @@ $("#guardar").onclick = () => {
   const error = (t) => { $("#error-venta").textContent = t; };
   const eq = leer("equipo", {});
   if (!venta.items.length) return error("Agregá al menos un producto.");
+  if (venta.items.some((it) => !precioDe(it))) return error("Hay un artículo sin precio: escribilo antes de guardar.");
   if (!venta.pago) return error("Elegí la forma de pago.");
   if (venta.factura && venta.tel.replace(/\D/g, "").length < 8) return error("Escribí el número de teléfono del cliente.");
   if (!eq.sucursal) return error("Primero elegí la sucursal en Ajustes.");
@@ -353,6 +370,151 @@ $("#guardar").onclick = () => {
   aviso(`Venta N° ${numero} guardada: ${plata(total)}`);
   window.scrollTo({ top: 0, behavior: "smooth" });
 };
+
+// ---------- etiquetas de precio ----------
+let etiquetas = leer("etiquetas", []);
+const guardarEtiquetas = () => escribir("etiquetas", etiquetas);
+
+const DISENOS = { izq: "Logo chico a la izquierda", centro: "Logo arriba, centrado", horizontal: "Horizontal: precio y profesional al costado" };
+const TAMANOS = { chica: [50, 30, "Chica (50 × 30 mm)"], mediana: [72, 40, "Mediana (72 × 40 mm)"], grande: [72, 50, "Grande (72 × 50 mm)"], otro: [0, 0, "Otro tamaño…"] };
+const config = () => Object.assign({ diseno: "izq", tam: "mediana", ancho: 72, alto: 40, papel: "80" }, leer("etq", {}));
+const guardarConfig = (c) => escribir("etq", c);
+const anchoUtil = (c) => (c.papel === "58" ? 48 : 72); // mm que de verdad imprime la termica
+
+function medidas(c) {
+  const [w0, h0] = c.tam === "otro" ? [c.ancho, c.alto] : TAMANOS[c.tam];
+  return { w: Math.min(anchoUtil(c), Math.max(25, Number(w0) || 72)), h: Math.min(150, Math.max(18, Number(h0) || 40)) };
+}
+
+// en la etiqueta del estante no hace falta el nombre del apartado
+const paraEtiqueta = (d) => d.replace(/\s+PROD\.? VARIOS$/i, "");
+
+// las de los articulos sueltos (VAR/ACP) se escriben a mano; el resto toma siempre el catalogo actual
+function alDia(e) {
+  if (esSuelto(e.m) || !catalogo) return e;
+  const p = catalogo.productos.find((x) => x.a === e.a && catalogo.marcas[x.m] === e.m);
+  if (p) Object.assign(e, { d: paraEtiqueta(p.d), p: p.p, f: p.f });
+  return e;
+}
+
+function agregarEtiqueta(p) {
+  const m = catalogo.marcas[p.m];
+  const ya = !esSuelto(m) && etiquetas.find((e) => e.a === p.a && e.m === m);
+  if (ya) ya.copias += 1;
+  else etiquetas.unshift({ a: p.a, d: paraEtiqueta(p.d), m, p: p.p, f: p.f, copias: 1 });
+  guardarEtiquetas();
+  $("#et-buscar").value = "";
+  pintarResultados();
+  pintarEtiquetas();
+  aviso("Etiqueta agregada: " + p.d);
+}
+
+const fechaPrecio = () => String(catalogo?.fecha || "").slice(0, 5);
+
+// El tamano de letra se calcula para un diseno "base" y se achica o agranda segun la etiqueta elegida
+function dibujarEtiqueta(e, c = config()) {
+  const { w, h } = medidas(c);
+  const base = { izq: [72, 49], centro: [72, 52], horizontal: [72, 36] }[c.diseno];
+  const u = Math.min(w / base[0], h / base[1]);
+  const grande = e.p ? plata(e.p) : "$ —";
+  const mm = (v) => `calc(${v.toFixed(2)}mm * var(--u))`;
+  const logo = el("img", { class: "et-logo", src: "img/logo-etiqueta.png", alt: "Serviprof" });
+  const desc = el("div", { class: "et-desc" }, e.d);
+  const pie = el("div", { class: "et-pie" }, [e.a, fechaPrecio()].filter(Boolean).join(" · "));
+  let dentro;
+  if (c.diseno === "horizontal") {
+    dentro = [
+      el("div", { class: "et-cab" }, logo, pie), desc,
+      el("div", { class: "et-fila" },
+        el("div", { class: "et-publico", style: `font-size:${mm(Math.min(13, 41 / (grande.length * 0.6)))}` }, grande),
+        e.f ? el("div", { class: "et-prof" }, el("small", {}, "Profesional"), plata(e.f)) : null)];
+  } else {
+    dentro = [logo,
+      el("div", { class: "et-medio" }, desc,
+        el("div", { class: "et-publico", style: `font-size:${mm(Math.min(c.diseno === "izq" ? 14 : 15, 72 / (grande.length * 0.6)))}` }, grande),
+        e.f ? el("div", { class: "et-prof" }, `Profesional: ${plata(e.f)}`) : null),
+      pie];
+  }
+  return el("div", { class: `etiqueta ${c.diseno}`, style: `width:${w}mm;height:${(h - 0.6).toFixed(1)}mm;--u:${u.toFixed(3)}` }, ...dentro);
+}
+
+const cuantasEtiquetas = () => etiquetas.reduce((s, e) => s + e.copias, 0);
+function pintarMuestra() {
+  $("#et-titulo-muestra").hidden = !etiquetas.length;
+  $("#et-muestra").replaceChildren(...(etiquetas.length ? [dibujarEtiqueta(etiquetas[0])] : []));
+  const n = cuantasEtiquetas();
+  $("#et-imprimir").textContent = n ? `Imprimir ${n} ${n === 1 ? "etiqueta" : "etiquetas"}` : "Imprimir";
+}
+
+function pintarConfig() {
+  const c = config();
+  $("#et-diseno").replaceChildren(...Object.entries(DISENOS).map(([k, v]) => el("option", { value: k, selected: k === c.diseno }, v)));
+  $("#et-tam").replaceChildren(...Object.entries(TAMANOS).map(([k, v]) => el("option", { value: k, selected: k === c.tam }, v[2])));
+  $("#et-medidas").hidden = c.tam !== "otro";
+  $("#et-ancho").value = c.ancho;
+  $("#et-alto").value = c.alto;
+  $("#et-papel").value = c.papel;
+}
+const cambiarConfig = (datos) => { guardarConfig({ ...config(), ...datos }); pintarConfig(); pintarMuestra(); };
+$("#et-diseno").onchange = (e) => cambiarConfig({ diseno: e.target.value });
+$("#et-tam").onchange = (e) => cambiarConfig({ tam: e.target.value });
+$("#et-ancho").oninput = (e) => cambiarConfig({ ancho: Number(e.target.value) || 72 });
+$("#et-alto").oninput = (e) => cambiarConfig({ alto: Number(e.target.value) || 40 });
+$("#et-papel").onchange = (e) => cambiarConfig({ papel: e.target.value });
+
+function pintarEtiquetas() {
+  etiquetas.forEach(alDia);
+  pintarConfig();
+  $("#et-vacio").hidden = etiquetas.length > 0;
+  $("#et-lista").replaceChildren(...etiquetas.map((e, n) => {
+    const suelto = esSuelto(e.m);
+    const tocar = (campo, valor) => { e[campo] = valor; guardarEtiquetas(); pintarMuestra(); };
+    const copias = (c) => { e.copias = Math.min(200, Math.max(1, Math.round(c) || 1)); guardarEtiquetas(); pintarEtiquetas(); };
+    const precio = (campo, texto) => suelto
+      ? el("label", {}, texto, el("input", { type: "number", inputMode: "decimal", min: "0", value: e[campo] ? String(e[campo]) : "",
+        oninput: (ev) => tocar(campo, Math.max(0, Number(ev.target.value) || 0)) }))
+      : el("div", { class: "fijo" }, el("small", {}, texto), plata(e[campo]));
+    return el("li", {},
+      el("div", { class: "arriba" },
+        suelto
+          ? el("div", { class: "suelto" }, el("input", { value: e.d, placeholder: `Descripción (${e.a})`, "aria-label": "Descripción", oninput: (ev) => tocar("d", ev.target.value) }))
+          : el("div", {}, el("div", { class: "desc" }, e.d), el("div", { class: "meta" }, `${e.a} · ${e.m}`)),
+        el("button", { class: "quitar", "aria-label": "Quitar", onclick: () => { etiquetas.splice(n, 1); guardarEtiquetas(); pintarEtiquetas(); } }, "✕")),
+      el("div", { class: "precios" }, precio("p", "Precio público (grande)"), precio("f", "Precio profesional (chico)")),
+      el("div", { class: "controles" },
+        el("span", { class: "meta" }, "Copias"),
+        el("div", { class: "cantidad" },
+          el("button", { "aria-label": "Una menos", onclick: () => copias(e.copias - 1) }, "−"),
+          el("input", { type: "number", inputMode: "numeric", value: String(e.copias), "aria-label": "Copias", onchange: (ev) => copias(Number(ev.target.value)) }),
+          el("button", { "aria-label": "Una más", onclick: () => copias(e.copias + 1) }, "+"))));
+  }));
+  pintarMuestra();
+}
+
+// cada etiqueta es una "pagina" aparte: asi la impresora corta entre una y otra
+async function armarHoja() {
+  const c = config();
+  let regla = $("#regla-papel");
+  if (!regla) document.head.append((regla = el("style", { id: "regla-papel" })));
+  regla.textContent = `@page { size: ${c.papel}mm ${medidas(c).h}mm; margin: 0 }`;
+  const hojas = etiquetas.flatMap((e) => Array.from({ length: e.copias }, () => dibujarEtiqueta(e, c)));
+  $("#hoja-impresion").replaceChildren(...hojas);
+  await Promise.all([...$("#hoja-impresion").querySelectorAll("img")].map((i) => i.decode().catch(() => {})));
+}
+
+$("#et-imprimir").onclick = async () => {
+  const error = (t) => { $("#et-error").textContent = t; };
+  error("");
+  if (!etiquetas.length) return error("Primero agregá algún producto.");
+  if (etiquetas.some((e) => !e.d.trim() || !e.p)) return error("Hay una etiqueta sin descripción o sin precio público.");
+  await armarHoja();
+  window.print();
+};
+$("#et-vaciar").onclick = () => { if (!etiquetas.length || confirm("¿Borrar todas las etiquetas de la lista?")) { etiquetas = []; guardarEtiquetas(); pintarEtiquetas(); } };
+$("#et-buscar").addEventListener("input", pintarResultados);
+$("#et-buscar").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); porCodigo(e.target.value.trim()); } });
+$("#et-marca").onchange = pintarResultados;
+$("#et-escanear").onclick = () => $("#escanear").click();
 
 // ---------- ventas guardadas ----------
 const fechaCorta = (iso) => new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -506,7 +668,9 @@ $("#admin-enviar").onclick = () => porWhatsApp($("#admin-respuesta").value);
 // ---------- navegacion ----------
 $$("nav button").forEach((b) => (b.onclick = () => {
   $$("nav button").forEach((x) => x.classList.toggle("activo", x === b));
-  for (const v of ["venta", "ventas", "ajustes"]) $("#vista-" + v).hidden = v !== b.dataset.vista;
+  vista = b.dataset.vista;
+  for (const v of ["venta", "ventas", "etiquetas", "ajustes"]) $("#vista-" + v).hidden = v !== vista;
+  if (vista === "etiquetas") pintarEtiquetas();
   if (b.dataset.vista === "ventas") pintarVentas();
   if (b.dataset.vista === "ajustes") pintarEquipos();
   window.scrollTo(0, 0);
@@ -532,7 +696,7 @@ function cerrarCamara() {
 function leido(codigo) {
   cerrarCamara();
   if (porCodigo(codigo)) return;
-  $("#buscar").value = codigo;
+  $(caja().buscar).value = codigo;
   pintarResultados();
   aviso("No hay ningún producto con el código " + codigo);
 }

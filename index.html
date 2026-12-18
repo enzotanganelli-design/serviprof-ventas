@@ -81,7 +81,7 @@
         <input id="buscar" type="search" placeholder="Artículo, descripción o código de barras" autocomplete="off">
         <button class="btn principal" id="escanear" aria-label="Escanear código de barras">📷</button>
       </div>
-      <ul id="resultados"></ul>
+      <ul id="resultados" class="resultados"></ul>
     </div>
 
     <h2>Comprobante</h2>
@@ -132,6 +132,43 @@
     </details>
   </main>
 
+  <main id="vista-etiquetas" hidden>
+    <div class="buscador">
+      <select id="et-marca"></select>
+      <div class="fila">
+        <input id="et-buscar" type="search" placeholder="Artículo, descripción o código de barras" autocomplete="off">
+        <button class="btn principal" id="et-escanear" aria-label="Escanear código de barras">📷</button>
+      </div>
+      <ul id="et-resultados" class="resultados"></ul>
+    </div>
+
+    <h2>Para imprimir</h2>
+    <ul id="et-lista"></ul>
+    <p class="vacio" id="et-vacio">Buscá o escaneá los productos que necesitan precio.</p>
+
+    <div class="tarjeta">
+      <details id="et-ajustes">
+        <summary>Diseño y tamaño de la etiqueta</summary>
+        <label for="et-diseno">Diseño</label>
+        <select id="et-diseno"></select>
+        <label for="et-tam">Tamaño</label>
+        <select id="et-tam"></select>
+        <div class="precios" id="et-medidas" hidden>
+          <label>Ancho (mm)<input id="et-ancho" type="number" inputmode="decimal" min="25" max="72"></label>
+          <label>Alto (mm)<input id="et-alto" type="number" inputmode="decimal" min="18" max="150"></label>
+        </div>
+        <label for="et-papel">Papel de la impresora</label>
+        <select id="et-papel"><option value="80">80 mm</option><option value="58">58 mm</option></select>
+      </details>
+      <button class="btn principal grande" id="et-imprimir">Imprimir</button>
+      <button class="btn suave" id="et-vaciar">Vaciar etiquetas</button>
+      <p class="error" id="et-error"></p>
+    </div>
+
+    <h2 id="et-titulo-muestra" hidden>Así va a salir</h2>
+    <div id="et-muestra"></div>
+  </main>
+
   <main id="vista-ajustes" hidden>
     <div class="tarjeta">
       <h1>Este celular</h1>
@@ -165,6 +202,7 @@
   <nav>
     <button data-vista="venta" class="activo">🧾<span>Venta</span></button>
     <button data-vista="ventas">📋<span>Ventas</span></button>
+    <button data-vista="etiquetas">🏷️<span>Etiquetas</span></button>
     <button data-vista="ajustes">⚙️<span>Ajustes</span></button>
   </nav>
 </div>
@@ -185,6 +223,7 @@
   <small id="dato-camara"></small>
 </div>
 <div id="aviso" role="status"></div>
+<div id="hoja-impresion"></div>
 <script src="app.js"></script>
 </body>
 </html>

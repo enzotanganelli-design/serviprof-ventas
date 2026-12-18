@@ -43,9 +43,9 @@ main{padding:12px 14px}
 .buscador select{margin-bottom:8px}
 .buscador .btn{width:auto;margin:0;font-size:20px;padding:0 18px}
 ul{list-style:none;padding:0;margin:0}
-#resultados{margin-top:8px;max-height:46vh;overflow:auto}
-#resultados li{display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--borde);border-radius:10px;padding:10px 12px;margin-bottom:6px;cursor:pointer}
-#resultados li:active{background:#fbe7f2}
+.resultados{margin-top:8px;max-height:46vh;overflow:auto}
+.resultados li{display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--borde);border-radius:10px;padding:10px 12px;margin-bottom:6px;cursor:pointer}
+.resultados li:active{background:#fbe7f2}
 .desc{font-size:14px;font-weight:600}
 .meta{font-size:12px;color:var(--suave)}
 .precio{font-weight:700;white-space:nowrap;color:var(--violeta-2)}
@@ -85,7 +85,7 @@ ul{list-style:none;padding:0;margin:0}
 .btn.peligro{background:transparent;color:var(--error);border:1px solid var(--error);margin-top:24px}
 #admin-lista li{font-size:13px;color:var(--suave);border-top:1px solid var(--borde);padding:6px 0}
 
-nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(3,1fr);background:#fff;border-top:1px solid var(--borde);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border-top:1px solid var(--borde);padding-bottom:env(safe-area-inset-bottom);z-index:6}
 nav button{font:inherit;border:0;background:transparent;padding:8px 0 10px;font-size:19px;color:var(--suave);cursor:pointer}
 nav button span{display:block;font-size:12px}
 nav button.activo{color:var(--rosa);font-weight:700}
@@ -105,3 +105,43 @@ nav button.activo{color:var(--rosa);font-weight:700}
 #camara small{margin-top:10px;font-size:11px;color:#888;text-align:center;max-width:100%;overflow-wrap:anywhere}
 #aviso{position:fixed;left:16px;right:16px;bottom:90px;margin:auto;max-width:420px;background:#2b1b2e;color:#fff;border-radius:10px;padding:12px 14px;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
 #aviso.visible{opacity:1}
+
+.suelto{flex:1}
+.suelto .dto{margin:6px 0 0}
+.suelto .dto input{width:110px}
+
+#et-lista li{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+#et-lista .precios{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#et-lista .precios label{margin:8px 0 0;font-size:12px}
+#et-muestra{display:flex;justify-content:center;overflow:auto}
+#et-muestra .etiqueta{border:1px dashed var(--suave);margin:0 auto}
+
+/* la etiqueta: blanco y negro, para impresora termica. Todo se mide con --u (escala segun el tamano elegido) */
+.etiqueta{--u:1;overflow:hidden;background:#fff;color:#000;text-align:center;padding:calc(var(--u)*2mm) calc(var(--u)*1.5mm);font-family:Arial,Helvetica,sans-serif;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:space-between;flex:none;box-sizing:border-box}
+.et-logo{width:calc(var(--u)*12mm);max-width:90%;height:auto}
+.et-medio{flex:1;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.et-desc{font-size:calc(var(--u)*3.5mm);font-weight:700;max-height:calc(var(--u)*12.2mm);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;width:100%}
+.et-publico{font-weight:900;white-space:nowrap;line-height:1.05}
+.et-prof{font-size:calc(var(--u)*4mm);white-space:nowrap}
+.et-pie{font-size:calc(var(--u)*2.5mm)}
+.etiqueta.izq .et-logo{width:calc(var(--u)*12mm);align-self:flex-start}
+.etiqueta.horizontal{justify-content:space-between}
+.etiqueta.horizontal .et-cab{width:100%;display:flex;justify-content:space-between;align-items:center}
+.etiqueta.horizontal .et-logo{width:calc(var(--u)*12mm)}
+.etiqueta.horizontal .et-desc{-webkit-line-clamp:2;font-size:calc(var(--u)*3.4mm);max-height:calc(var(--u)*8.2mm)}
+.etiqueta.horizontal .et-fila{width:100%;display:flex;justify-content:space-between;align-items:center;gap:calc(var(--u)*2mm)}
+.etiqueta.horizontal .et-prof{text-align:right;font-weight:700;font-size:calc(var(--u)*4.6mm);line-height:1.1}
+.etiqueta.horizontal .et-prof small{display:block;font-weight:400;font-size:calc(var(--u)*2.8mm)}
+#et-lista .fijo{margin-top:8px;font-weight:700}
+#et-lista .fijo small{display:block;font-weight:400;font-size:12px;color:var(--suave)}
+#et-ajustes{margin:0 0 14px}
+#et-ajustes summary{font-weight:600;color:var(--violeta)}
+
+#hoja-impresion{display:none}
+@media print{
+  body{background:#fff;min-width:0}
+  body > *:not(#hoja-impresion){display:none !important}
+  #hoja-impresion{display:block}
+  #hoja-impresion .etiqueta{margin:0 auto;border:0;break-after:page;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #hoja-impresion .etiqueta:last-child{break-after:auto}
+}
