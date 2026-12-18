@@ -223,6 +223,14 @@
   <label class="enlace">¿No lo toma? Sacar una foto<input type="file" id="foto-codigo" accept="image/*" capture="environment" hidden></label>
   <small id="dato-camara"></small>
 </div>
+<div id="bloqueo" role="alertdialog" aria-modal="true" aria-labelledby="bloqueo-titulo" hidden>
+  <div class="caja">
+    <strong id="bloqueo-titulo"></strong>
+    <p id="bloqueo-texto"></p>
+    <button class="btn principal" id="bloqueo-reintentar">Reintentar</button>
+    <button class="btn suave" id="bloqueo-seguir">Entendido</button>
+  </div>
+</div>
 <div id="aviso" role="status"></div>
 <div id="hoja-impresion"></div>
 <script src="app.js"></script>

@@ -71,10 +71,15 @@ async function derivar(frase, sal, iteraciones) {
     base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
 const abrirSobre = (clave, sobre) => crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(sobre.iv) }, clave, deB64(sobre.datos));
-const pedir = async (ruta) => {
-  const r = await fetch(ruta, { cache: "no-cache" });
-  if (!r.ok) throw new Error("No se pudo leer " + ruta);
-  return r.json();
+const pedir = async (ruta, limite = 90000) => {
+  // con tope de tiempo: una descarga colgada no puede trabar las revisiones siguientes
+  const corte = new AbortController();
+  const reloj = setTimeout(() => corte.abort(), limite);
+  try {
+    const r = await fetch(ruta, { cache: "no-cache", signal: corte.signal });
+    if (!r.ok) throw new Error("No se pudo leer " + ruta);
+    return await r.json();
+  } finally { clearTimeout(reloj); }
 };
 
 const CURVA = { name: "ECDH", namedCurve: "P-256" };
@@ -235,7 +240,48 @@ function entrar() {
   pintarVenta();
   pintarEtiquetas();
   avisarSiCambio(cambiados);
-  revisarPrecios();
+  actualizarConCartel();
+}
+
+// ---------- cartel: no se usa la app hasta saber que los precios estan al dia ----------
+const DEMORA_MS = 8000; // si en este tiempo no pudo, se deja usar avisando (cortes de luz, poca senal)
+const VIGENCIA_MS = 15 * 60 * 1000; // al volver a la app antes de esto se revisa sin tapar la pantalla
+let entendido = 0; // cuando toco "Entendido" sin haber podido actualizar
+let descartado = false;
+
+function cartel(titulo, texto = "", { reintentar = false, seguir = "" } = {}) {
+  $("#bloqueo-titulo").textContent = titulo;
+  $("#bloqueo-texto").textContent = texto;
+  $("#bloqueo-reintentar").hidden = !reintentar;
+  $("#bloqueo-seguir").hidden = !seguir;
+  $("#bloqueo-seguir").textContent = seguir;
+  $("#bloqueo").hidden = false;
+  document.activeElement?.blur();
+}
+const cerrarCartel = () => { $("#bloqueo").hidden = true; };
+const cartelSinInternet = () => {
+  if (!catalogo || descartado) return;
+  cartel("Sin internet", `Precios del ${catalogo.fecha}. Pueden no ser los últimos.`, { reintentar: true, seguir: "Entendido" });
+};
+const cartelClaves = () => cartel("Cambiaron las claves", "Volvé a entrar.", { seguir: "Entrar" });
+
+async function actualizarConCartel() {
+  if (!catalogo) return;
+  descartado = false;
+  if (!navigator.onLine) { ultimaRevision = "sin"; pintarEstado(); return cartelSinInternet(); }
+  cartel("Actualizando precios…");
+  const reloj = setTimeout(cartelSinInternet, DEMORA_MS);
+  const ok = await revisarPrecios(); // si sale bien (o cambiaron las claves) el cartel lo maneja la revision
+  clearTimeout(reloj);
+  if (!ok && ultimaRevision === "sin") cartelSinInternet();
+}
+
+$("#bloqueo-reintentar").onclick = () => actualizarConCartel();
+$("#bloqueo-seguir").onclick = () => {
+  if (ultimaRevision === "clave") { cerrarCartel(); return $("#salir").click(); }
+  descartado = true;
+  entendido = Date.now();
+  cerrarCartel();
 }
 
 function llenarCatalogoEnPantalla() {
@@ -284,7 +330,7 @@ async function buscarListaNueva() {
     if (!catalogo) return false;
     if (sobre.iv !== ivCargado) {
       try { await cargarCatalogo(await leerClave("catalogo"), sobre); }
-      catch { ultimaRevision = "clave"; return false; }
+      catch { ultimaRevision = "clave"; cartelClaves(); return false; }
       llenarCatalogoEnPantalla();
       const cambiados = actualizarVentaEnCurso();
       if (cambiados) pintarVenta();
@@ -297,6 +343,7 @@ async function buscarListaNueva() {
     }
     ultimaRevision = "ok";
     escribir("revisado", Date.now());
+    cerrarCartel();
     return true;
   } finally { pintarEstado(); }
 }
@@ -323,8 +370,13 @@ function pintarEstado() {
   e.classList.toggle("viejo", texto.startsWith("⚠"));
 }
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { pintarEstado(); revisarPrecios(); } });
-window.addEventListener("online", () => revisarPrecios());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !catalogo) return;
+  pintarEstado();
+  if (Date.now() - Math.max(leer("revisado", 0), entendido) > VIGENCIA_MS) actualizarConCartel();
+  else revisarPrecios();
+});
+window.addEventListener("online", () => ($("#bloqueo").hidden ? revisarPrecios() : actualizarConCartel()));
 window.addEventListener("offline", () => catalogo && pintarEstado());
 setInterval(() => { if (!document.hidden) revisarPrecios(); }, 10 * 60 * 1000);
 

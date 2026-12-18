@@ -151,3 +151,11 @@ nav button.activo{color:var(--rosa);font-weight:700}
 .etiqueta.izq .et-linea{width:100%;flex:none;border-top:calc(var(--u)*.45mm) solid #000;margin-top:calc(var(--u)*.8mm)}
 .etiqueta.izq .et-prof{margin-top:calc(var(--u)*.8mm);border:calc(var(--u)*.4mm) solid #000;border-radius:calc(var(--u)*1.6mm);padding:calc(var(--u)*.5mm) calc(var(--u)*4mm);font-weight:700;font-size:calc(var(--u)*4.4mm)}
 .etiqueta.izq .et-pie{align-self:flex-start}
+#bloqueo{position:fixed;inset:0;z-index:40;background:rgba(43,27,46,.94);display:flex;align-items:center;justify-content:center;padding:24px}
+#bloqueo[hidden]{display:none}
+#bloqueo .caja{background:#fff;border-radius:16px;padding:22px 18px;width:100%;max-width:340px;text-align:center}
+#bloqueo strong{font-size:20px;color:var(--violeta)}
+#bloqueo p{margin:8px 0 14px}
+#bloqueo p:empty{display:none}
+#bloqueo .btn{margin-top:8px}
+#bloqueo .btn[hidden]{display:none}
