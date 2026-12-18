@@ -248,6 +248,11 @@ const DEMORA_MS = 8000; // si en este tiempo no pudo, se deja usar avisando (cor
 const VIGENCIA_MS = 15 * 60 * 1000; // al volver a la app antes de esto se revisa sin tapar la pantalla
 let entendido = 0; // cuando toco "Entendido" sin haber podido actualizar
 let descartado = false;
+const MINIMO_MS = 2000; // para que "Actualizando" se llegue a leer aunque la señal sea buena
+const LISTO_MS = 2000; // cuanto queda el "Precios al dia"
+let turno = 0; // cada vez que se muestra el cartel; lo viejo que termina tarde no lo toca
+let conCartel = false;
+const pausa = (ms) => new Promise((ok) => setTimeout(ok, Math.max(0, ms)));
 
 function cartel(titulo, texto = "", { reintentar = false, seguir = "" } = {}) {
   $("#bloqueo-titulo").textContent = titulo;
@@ -270,10 +275,23 @@ async function actualizarConCartel() {
   descartado = false;
   if (!navigator.onLine) { ultimaRevision = "sin"; pintarEstado(); return cartelSinInternet(); }
   cartel("Actualizando precios…");
+  const mio = ++turno;
+  const desde = Date.now();
+  conCartel = true;
   const reloj = setTimeout(cartelSinInternet, DEMORA_MS);
-  const ok = await revisarPrecios(); // si sale bien (o cambiaron las claves) el cartel lo maneja la revision
+  const ok = await revisarPrecios(); // si cambiaron las claves, el cartel lo pone la revision
   clearTimeout(reloj);
-  if (!ok && ultimaRevision === "sin") cartelSinInternet();
+  if (mio !== turno) return;
+  if (ok && !descartado && catalogo) {
+    await pausa(MINIMO_MS - (Date.now() - desde));
+    if (mio !== turno) return;
+    cartel("✓ Precios al día", `Lista del ${catalogo.fecha}`);
+    await pausa(LISTO_MS);
+    if (mio !== turno) return;
+    cerrarCartel();
+  }
+  conCartel = false;
+  if (!ok && ultimaRevision === "sin") { await pausa(MINIMO_MS - (Date.now() - desde)); if (mio === turno) cartelSinInternet(); }
 }
 
 $("#bloqueo-reintentar").onclick = () => actualizarConCartel();
@@ -343,7 +361,7 @@ async function buscarListaNueva() {
     }
     ultimaRevision = "ok";
     escribir("revisado", Date.now());
-    cerrarCartel();
+    if (!conCartel) cerrarCartel();
     return true;
   } finally { pintarEstado(); }
 }
