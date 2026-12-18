@@ -50,12 +50,12 @@ function el(tag, attrs = {}, ...hijos) {
 }
 
 let relojAviso;
-function aviso(texto) {
+function aviso(texto, ms = 2600) {
   const a = $("#aviso");
   a.textContent = texto;
   a.classList.add("visible");
   clearTimeout(relojAviso);
-  relojAviso = setTimeout(() => a.classList.remove("visible"), 2600);
+  relojAviso = setTimeout(() => a.classList.remove("visible"), ms);
 }
 
 async function copiar(texto) {
@@ -131,7 +131,10 @@ const marcarAdmin = async (si) => {
 };
 
 async function arrancar() {
-  if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (navigator.serviceWorker) {
+    vigilarVersion();
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   esAdmin = !!(await leerClave("admin"));
   if (!(await leerClave("secreto"))) {
@@ -191,11 +194,13 @@ $("#form-ingreso").onsubmit = async (ev) => {
 
 // ---------- catalogo ----------
 let catalogo = null;
+let ivCargado = ""; // cada publicacion cambia el iv: sirve para saber si hay una lista nueva
 
 async function cargarCatalogo(clave, sobre) {
   sobre = sobre || (await pedir("datos/catalogo.json"));
   const plano = new TextDecoder().decode(await abrirSobre(clave, sobre));
   catalogo = JSON.parse(plano);
+  ivCargado = sobre.iv;
   catalogo.productos = catalogo.productos.map(([a, d, p, f, c, m]) =>
     ({ a, d, p, f, c, m, t: normal(`${a} ${d} ${catalogo.marcas[m]}`) }));
 }
@@ -217,11 +222,8 @@ function totales() {
 function entrar() {
   mostrar("#app");
   $("#panel-equipos").hidden = !esAdmin;
-  for (const sel of [$("#marca"), $("#et-marca")])
-    sel.replaceChildren(el("option", { value: "" }, "Todas las marcas"),
-      ...catalogo.marcas.map((m, i) => [m, i]).sort((x, y) => x[0].localeCompare(y[0], "es"))
-        .map(([m, i]) => el("option", { value: String(i) }, m)));
-  $("#estado-catalogo").textContent = `Precios del ${catalogo.fecha} · ${catalogo.productos.length} productos`;
+  llenarCatalogoEnPantalla();
+  const cambiados = actualizarVentaEnCurso();
   const eq = leer("equipo", {});
   $("#sucursal").value = eq.sucursal || "";
   $("#nombre-equipo").value = eq.nombre || "";
@@ -232,6 +234,112 @@ function entrar() {
   $("#telefono").value = venta.tel;
   pintarVenta();
   pintarEtiquetas();
+  avisarSiCambio(cambiados);
+  revisarPrecios();
+}
+
+function llenarCatalogoEnPantalla() {
+  for (const sel of [$("#marca"), $("#et-marca")]) {
+    const antes = sel.selectedIndex > 0 ? sel.options[sel.selectedIndex].textContent : "";
+    sel.replaceChildren(el("option", { value: "" }, "Todas las marcas"),
+      ...catalogo.marcas.map((m, i) => [m, i]).sort((x, y) => x[0].localeCompare(y[0], "es"))
+        .map(([m, i]) => el("option", { value: String(i) }, m)));
+    const i = antes ? catalogo.marcas.indexOf(antes) : -1;
+    sel.value = i >= 0 ? String(i) : "";
+  }
+  $("#estado-catalogo").textContent = `Precios del ${catalogo.fecha} · ${catalogo.productos.length} productos`;
+  pintarEstado();
+}
+
+// ---------- actualizacion automatica de precios ----------
+// Se revisa al abrir, al volver a la app, al recuperar internet y cada 10 minutos.
+let revisando = null;
+let ultimaRevision = ""; // "ok" | "sin" (no se pudo llegar) | "clave" (cambiaron las claves)
+
+// la venta que quedo a medio hacer toma los precios nuevos (los VAR/ACP se respetan)
+function actualizarVentaEnCurso() {
+  let cambiados = 0;
+  for (const it of venta.items) {
+    if (esSuelto(it.m)) continue;
+    const p = catalogo.productos.find((x) => x.a === it.a && catalogo.marcas[x.m] === it.m);
+    if (p && (p.p !== it.p || p.f !== it.f)) { it.p = p.p; it.f = p.f; cambiados++; }
+  }
+  if (cambiados) guardarBorrador();
+  return cambiados;
+}
+
+function avisarSiCambio(cambiados) {
+  const antes = leer("lista", "");
+  escribir("lista", catalogo.fecha);
+  if (cambiados) aviso(`Precios nuevos: cambiaron ${cambiados} artículo(s) de la venta en curso. Revisá el total.`, 8000);
+  else if (antes && antes !== catalogo.fecha) aviso(`Precios actualizados: lista del ${catalogo.fecha}`, 6000);
+}
+
+async function buscarListaNueva() {
+  try {
+    if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+    let sobre;
+    try { sobre = await pedir("datos/catalogo.json?revisar"); }
+    catch { ultimaRevision = "sin"; return false; }
+    if (!catalogo) return false;
+    if (sobre.iv !== ivCargado) {
+      try { await cargarCatalogo(await leerClave("catalogo"), sobre); }
+      catch { ultimaRevision = "clave"; return false; }
+      llenarCatalogoEnPantalla();
+      const cambiados = actualizarVentaEnCurso();
+      if (cambiados) pintarVenta();
+      if (!$("#et-lista").contains(document.activeElement)) pintarEtiquetas();
+      // las listas de busqueda tienen los precios viejos: se rehacen
+      $("#resultados").replaceChildren();
+      $("#et-resultados").replaceChildren();
+      pintarResultados();
+      avisarSiCambio(cambiados);
+    }
+    ultimaRevision = "ok";
+    escribir("revisado", Date.now());
+    return true;
+  } finally { pintarEstado(); }
+}
+
+// si ya hay una revision en marcha, se espera esa
+function revisarPrecios() {
+  if (!catalogo) return Promise.resolve(false);
+  revisando = revisando || buscarListaNueva().finally(() => { revisando = null; });
+  return revisando;
+}
+
+function pintarEstado() {
+  const e = $("#estado-revision");
+  const cuando = leer("revisado", 0);
+  const dias = cuando ? Math.floor((Date.now() - cuando) / 86400000) : 0;
+  const hora = cuando ? new Date(cuando).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+  let texto = "";
+  if (ultimaRevision === "clave") texto = "⚠ Cambiaron las claves: cerrá sesión y volvé a entrar";
+  else if (ultimaRevision === "ok" && navigator.onLine) texto = `✓ Al día · revisado ${hora}`;
+  else if (dias >= 1) texto = `⚠ Sin revisar hace ${dias} día(s): conectate a internet`;
+  else if (ultimaRevision === "sin" || !navigator.onLine) texto = hora ? `Sin conexión · revisado ${hora}` : "Sin conexión: no se pudo revisar";
+  else texto = "Revisando precios…";
+  e.textContent = texto;
+  e.classList.toggle("viejo", texto.startsWith("⚠"));
+}
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { pintarEstado(); revisarPrecios(); } });
+window.addEventListener("online", () => revisarPrecios());
+window.addEventListener("offline", () => catalogo && pintarEstado());
+setInterval(() => { if (!document.hidden) revisarPrecios(); }, 10 * 60 * 1000);
+
+// Si se publico una version nueva de la app, se recarga sola: enseguida si recien se abrio,
+// y si no, cuando la app queda de fondo (la venta en curso y las etiquetas quedan guardadas).
+function vigilarVersion() {
+  if (!navigator.serviceWorker.controller) return; // primera instalacion: nada que recargar
+  let pendiente = false;
+  let recargado = false;
+  const recargar = () => { if (!recargado) { recargado = true; location.reload(); } };
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (performance.now() < 10000 && !$("#app").contains(document.activeElement)) return recargar();
+    pendiente = true;
+  });
+  document.addEventListener("visibilitychange", () => { if (pendiente && document.hidden) recargar(); });
 }
 
 // el buscador y el lector sirven en dos pantallas: vender y hacer etiquetas
@@ -414,7 +522,7 @@ const fechaPrecio = () => String(catalogo?.fecha || "").slice(0, 5);
 // El tamano de letra se calcula para un diseno "base" y se achica o agranda segun la etiqueta elegida
 function dibujarEtiqueta(e, c = config()) {
   const { w, h } = medidas(c);
-  const base = { izq: [72, 49], centro: [72, 52], horizontal: [72, 36] }[c.diseno];
+  const base = { izq: [72, 53], centro: [72, 52], horizontal: [72, 36] }[c.diseno];
   const u = Math.min(w / base[0], h / base[1]);
   const grande = e.p ? plata(e.p) : "$ —";
   const mm = (v) => `calc(${v.toFixed(2)}mm * var(--u))`;
@@ -427,12 +535,12 @@ function dibujarEtiqueta(e, c = config()) {
       el("div", { class: "et-cab" }, logo, pie), desc,
       el("div", { class: "et-fila" },
         el("div", { class: "et-publico", style: `font-size:${mm(Math.min(13, 41 / (grande.length * 0.6)))}` }, grande),
-        e.f ? el("div", { class: "et-prof" }, el("small", {}, "Profesional"), plata(e.f)) : null)];
+        e.f ? el("div", { class: "et-prof" }, el("small", {}, "Prof:"), plata(e.f)) : null)];
   } else {
-    dentro = [logo,
+    dentro = [logo, c.diseno === "izq" ? el("div", { class: "et-linea" }) : null,
       el("div", { class: "et-medio" }, desc,
         el("div", { class: "et-publico", style: `font-size:${mm(Math.min(c.diseno === "izq" ? 14 : 15, 72 / (grande.length * 0.6)))}` }, grande),
-        e.f ? el("div", { class: "et-prof" }, `Profesional: ${plata(e.f)}`) : null),
+        e.f ? el("div", { class: "et-prof" }, `Prof: ${plata(e.f)}`) : null),
       pie];
   }
   return el("div", { class: `etiqueta ${c.diseno}`, style: `width:${w}mm;height:${(h - 0.6).toFixed(1)}mm;--u:${u.toFixed(3)}` }, ...dentro);
@@ -637,11 +745,8 @@ $("#sucursal").onchange = () => { guardarEquipo(); $("#error-venta").textContent
 $("#nombre-equipo").oninput = guardarEquipo;
 $("#salir").onclick = async () => { await borrarClave("catalogo"); await marcarAdmin(false); catalogo = null; mostrar("#pantalla-ingreso"); };
 $("#actualizar-catalogo").onclick = async () => {
-  try {
-    await cargarCatalogo(await leerClave("catalogo"));
-    entrar();
-    aviso(`Precios del ${catalogo.fecha}`);
-  } catch { aviso("No se pudo actualizar (puede que haya cambiado la clave)."); }
+  if (await revisarPrecios()) aviso(`Precios del ${catalogo.fecha}`);
+  else aviso("No se pudo actualizar: revisá internet (o puede que haya cambiado la clave).", 5000);
 };
 
 function pintarEquipos() {

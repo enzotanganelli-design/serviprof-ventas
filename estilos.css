@@ -145,3 +145,9 @@ nav button.activo{color:var(--rosa);font-weight:700}
   #hoja-impresion .etiqueta{margin:0 auto;border:0;break-after:page;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #hoja-impresion .etiqueta:last-child{break-after:auto}
 }
+#estado-revision{display:block}
+#estado-revision.viejo{background:#ffe08a;color:#000;border-radius:4px;padding:1px 5px;font-weight:700}
+/* diseno preferido: logo, linea a lo ancho, producto, precio, prof recuadrado y codigo abajo a la izquierda */
+.etiqueta.izq .et-linea{width:100%;flex:none;border-top:calc(var(--u)*.45mm) solid #000;margin-top:calc(var(--u)*.8mm)}
+.etiqueta.izq .et-prof{margin-top:calc(var(--u)*.8mm);border:calc(var(--u)*.4mm) solid #000;border-radius:calc(var(--u)*1.6mm);padding:calc(var(--u)*.5mm) calc(var(--u)*4mm);font-weight:700;font-size:calc(var(--u)*4.4mm)}
+.etiqueta.izq .et-pie{align-self:flex-start}
